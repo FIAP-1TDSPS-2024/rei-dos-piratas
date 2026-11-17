@@ -337,4 +337,17 @@ class ProdutoRestControllerTest {
                 .andExpect(jsonPath("$.page_items[0].id", is(4)))
                 .andExpect(jsonPath("$.page_items[0].ativo", is(false)));
     }
+
+    @Test
+    void findByIdExpoeOPerfilFiscal() throws Exception {
+        ProdutoOutDto produto = new ProdutoOutDto(1L, "Produto Teste Número 01", "Descrição", "Autor", CategoriaEnum.AVENTURA,
+                null, BigDecimal.TEN, BigDecimal.TEN, 1, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE,
+                CondicaoEnum.NOVO).comInformacaoFiscal(3L, "Padrão Shopee");
+        when(produtoController.findById(1L)).thenReturn(produto);
+
+        this.mockMvc.perform(get("/produtos/1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.informacao_fiscal_id", is(3)))
+                .andExpect(jsonPath("$.informacao_fiscal_nome", is("Padrão Shopee")));
+    }
 }

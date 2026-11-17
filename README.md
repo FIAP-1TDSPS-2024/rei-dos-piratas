@@ -58,7 +58,7 @@ Leitores e colecionadores de mangás, principalmente jovens e adultos que consom
 
 **Funcionário / administrador** (painel web Thymeleaf)
 
-- Cadastro, edição e estoque de produtos.
+- Cadastro, edição e estoque de produtos, cada um com um perfil fiscal reutilizável (NCM, CFOP, CSOSN...) para a nota fiscal.
 - Painel de pedidos:
   - pagamento e estornos;
   - compra e impressão da etiqueta de frete;

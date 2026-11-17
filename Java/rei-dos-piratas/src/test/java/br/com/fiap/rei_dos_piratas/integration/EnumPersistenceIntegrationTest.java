@@ -34,9 +34,9 @@ class EnumPersistenceIntegrationTest {
                 """).executeUpdate();
         em.createNativeQuery("""
                 INSERT INTO PRODUTOS (id, nome, descricao, autor, categoria, endereco_imagem,
-                    preco, preco_original, estoque, condicao, funcionario_id)
+                    preco, preco_original, estoque, condicao, funcionario_id,informacao_fiscal_id)
                 VALUES (9500, 'Produto Enum Teste', 'Teste de enums textuais', 'Autor Teste', 'AVENTURA',
-                    'https://example.com/manga.jpg', 29.90, 29.90, 10, 'NOVO', 1)
+                    'https://example.com/manga.jpg', 29.90, 29.90, 10, 'NOVO', 1,(SELECT id FROM INFORMACOES_FISCAIS WHERE nome = 'Padrão Shopee'))
                 """).executeUpdate();
         em.createNativeQuery("""
                 INSERT INTO PEDIDOS (id, data_pedido, valor_total, valor_frete, status, cliente_id, endereco_entrega_id, pedido_frete)

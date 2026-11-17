@@ -26,9 +26,12 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class ProdutoMvcController {
 
     private final ProdutoController controller;
+    private final br.com.fiap.rei_dos_piratas.interfaces.controller.InformacaoFiscalController informacoesFiscais;
 
-    public ProdutoMvcController(ProdutoController controller) {
+    public ProdutoMvcController(ProdutoController controller,
+                                br.com.fiap.rei_dos_piratas.interfaces.controller.InformacaoFiscalController informacoesFiscais) {
         this.controller = controller;
+        this.informacoesFiscais = informacoesFiscais;
     }
 
     @GetMapping
@@ -80,6 +83,7 @@ public class ProdutoMvcController {
         if (!model.containsAttribute("produto")) {
             model.addAttribute("produto", new ProdutoWebForm());
         }
+        model.addAttribute("perfisFiscais", informacoesFiscais.listarTodos());
         return "produto-form";
     }
 
@@ -89,6 +93,7 @@ public class ProdutoMvcController {
             ProdutoOutDto produto = controller.findById(id);
             model.addAttribute("produto", ProdutoWebForm.fromOutDto(produto));
         }
+        model.addAttribute("perfisFiscais", informacoesFiscais.listarTodos());
         return "produto-form";
     }
 

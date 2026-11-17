@@ -46,6 +46,7 @@ class ProdutoMvcControllerTest {
 
     @Autowired MockMvc mvc;
     @MockBean ProdutoController controller;
+    @MockBean br.com.fiap.rei_dos_piratas.interfaces.controller.InformacaoFiscalController informacoesFiscais;
 
     private ProdutoOutDto produtoComImagem() {
         return new ProdutoOutDto(7L, "One Piece Volume 100", "Descrição do volume 100", "Eiichiro Oda",
@@ -264,5 +265,44 @@ class ProdutoMvcControllerTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
 
         assertThat(pagina).contains("/web/produtos/desativados");
+    }
+
+    // ---- Perfil fiscal no formulário ----
+
+    private br.com.fiap.rei_dos_piratas.interfaces.dto.fiscal.InformacaoFiscalOutDto perfil(long id, String nome) {
+        return new br.com.fiap.rei_dos_piratas.interfaces.dto.fiscal.InformacaoFiscalOutDto(id, nome, null, null, null,
+                null, null, null, null, null, null, null);
+    }
+
+    @Test
+    void formularioNovoOfereceOsPerfisFiscais() throws Exception {
+        when(informacoesFiscais.listarTodos()).thenReturn(List.of(perfil(1L, "Padrão Shopee"), perfil(2L, "Mangá imune")));
+
+        String pagina = mvc.perform(get("/web/produtos/novo"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        assertThat(pagina).contains("name=\"informacaoFiscalId\"", "Padrão Shopee", "Mangá imune",
+                "/web/informacoes-fiscais");
+    }
+
+    @Test
+    void formularioDeEdicaoMarcaOPerfilDoProduto() throws Exception {
+        when(informacoesFiscais.listarTodos()).thenReturn(List.of(perfil(1L, "Padrão Shopee"), perfil(2L, "Mangá imune")));
+        when(controller.findById(7L)).thenReturn(produtoComImagem().comInformacaoFiscal(2L, "Mangá imune"));
+
+        String pagina = mvc.perform(get("/web/produtos/7/editar"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        assertThat(pagina).containsPattern("<option value=\"2\" selected=\"selected\"");
+    }
+
+    @Test
+    void detalheMostraOPerfilFiscalAoFuncionario() throws Exception {
+        when(controller.findById(7L)).thenReturn(produtoComImagem().comInformacaoFiscal(1L, "Padrão Shopee"));
+
+        String pagina = mvc.perform(get("/web/produtos/7"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        assertThat(pagina).contains("Perfil fiscal", "Padrão Shopee");
     }
 }

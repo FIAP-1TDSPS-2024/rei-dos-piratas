@@ -57,9 +57,9 @@ class PagamentoPersistenciaIntegrationTest {
             """);
         sql("""
             INSERT INTO PRODUTOS (id,nome,descricao,autor,categoria,endereco_imagem,preco,preco_original,
-                estoque,altura,largura,profundidade,peso,condicao,funcionario_id)
+                estoque,altura,largura,profundidade,peso,condicao,funcionario_id,informacao_fiscal_id)
             VALUES (9701,'Produto Pagamento','Produto para testar pagamentos','Autor Teste',
-                'AVENTURA','https://example.com/manga.jpg',100.00,100.00,10,20,14,2,0.30,'NOVO',1)
+                'AVENTURA','https://example.com/manga.jpg',100.00,100.00,10,20,14,2,0.30,'NOVO',1,(SELECT id FROM INFORMACOES_FISCAIS WHERE nome = 'Padrão Shopee'))
             """);
         sincronizar();
     }

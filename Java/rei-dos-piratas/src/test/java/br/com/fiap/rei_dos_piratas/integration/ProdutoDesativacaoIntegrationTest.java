@@ -33,9 +33,9 @@ class ProdutoDesativacaoIntegrationTest {
         sql("INSERT INTO CARRINHOS (id) VALUES (9701)");
         sql("""
             INSERT INTO PRODUTOS (id,nome,descricao,autor,categoria,endereco_imagem,preco,preco_original,
-                estoque,altura,largura,profundidade,peso,condicao,funcionario_id)
+                estoque,altura,largura,profundidade,peso,condicao,funcionario_id,informacao_fiscal_id)
             VALUES (9701,'Produto Para Desativar','Produto referenciado por um carrinho','Autor Teste',
-                'AVENTURA','https://example.com/manga.jpg',29.90,39.90,10,20,14,2,0.30,'NOVO',1)
+                'AVENTURA','https://example.com/manga.jpg',29.90,39.90,10,20,14,2,0.30,'NOVO',1,(SELECT id FROM INFORMACOES_FISCAIS WHERE nome = 'Padrão Shopee'))
             """);
         sql("INSERT INTO CARRINHO_PRODUTO (produto_id, carrinho_id, quantidade, preco_unitario) VALUES (9701, 9701, 1, 29.90)");
         em.flush();

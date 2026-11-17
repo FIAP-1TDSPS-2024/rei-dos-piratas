@@ -81,9 +81,9 @@ class PedidoFluxoIntegrationTest {
                 """);
             sql("""
                 INSERT INTO PRODUTOS (id,nome,descricao,autor,categoria,endereco_imagem,preco,preco_original,
-                    estoque,altura,largura,profundidade,peso,condicao,funcionario_id)
+                    estoque,altura,largura,profundidade,peso,condicao,funcionario_id,informacao_fiscal_id)
                 VALUES (9601,'Produto Fluxo Completo','Produto para testar o fluxo completo','Autor Teste',
-                    'AVENTURA','https://example.com/manga.jpg',29.90,39.90,100,20,14,2,0.30,'NOVO',1)
+                    'AVENTURA','https://example.com/manga.jpg',29.90,39.90,100,20,14,2,0.30,'NOVO',1,(SELECT id FROM INFORMACOES_FISCAIS WHERE nome = 'Padrão Shopee'))
                 """);
             return null;
         });

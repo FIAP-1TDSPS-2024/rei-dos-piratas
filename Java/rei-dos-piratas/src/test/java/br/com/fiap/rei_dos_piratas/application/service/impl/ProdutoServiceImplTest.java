@@ -1,5 +1,8 @@
 package br.com.fiap.rei_dos_piratas.application.service.impl;
 
+import br.com.fiap.rei_dos_piratas.domain.exceptions.ValidacaoException;
+import br.com.fiap.rei_dos_piratas.domain.repository.InformacaoFiscalRepository;
+import br.com.fiap.rei_dos_piratas.domain.entity.fiscal.*;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import org.mockito.ArgumentCaptor;
 import br.com.fiap.rei_dos_piratas.application.service.ProdutoService;
@@ -41,6 +44,7 @@ class ProdutoServiceImplTest {
     private ProdutoRepository produtoRepository;
     private Validator validator;
     private GatewayArquivo gatewayArquivo;
+    private InformacaoFiscalRepository informacaoFiscalRepository;
 
     @BeforeEach
     void setUp() {
@@ -51,7 +55,9 @@ class ProdutoServiceImplTest {
         }
         // Imagem já enviada ao S3, salvo quando o teste diz o contrário
         when(gatewayArquivo.existe(anyString())).thenReturn(true);
-        this.produtoService = new ProdutoServiceImpl(produtoRepository, validator, gatewayArquivo);
+        this.informacaoFiscalRepository = mock(InformacaoFiscalRepository.class);
+        when(informacaoFiscalRepository.findById(1L)).thenReturn(perfilShopee());
+        this.produtoService = new ProdutoServiceImpl(produtoRepository, validator, gatewayArquivo, informacaoFiscalRepository);
     }
 
     private Funcionario criarFuncionario() {
@@ -68,8 +74,17 @@ class ProdutoServiceImplTest {
                 BigDecimal.valueOf(1000.00));
     }
 
+    /** Perfil fiscal que a loja usa hoje (todo produto precisa de um). */
+    private static InformacaoFiscal perfilShopee() {
+        return new InformacaoFiscal(1L, "Padrão Shopee", null,
+                new Ncm(49030000L, "Álbuns infantis", null), new OrigemMercadoria(0L, "Nacional", null),
+                new Cfop(5102L, "Venda", null), new Cfop(6102L, "Venda", null),
+                new Csosn(102L, "Sem permissão de crédito", null), new UnidadeComercial(1L, "UN", "Unidade", null),
+                new CstPisCofins(49L, "Outras saídas", null), new CstPisCofins(49L, "Outras saídas", null), null);
+    }
+
     private Produto criarProduto(Long id, String nome, String autor, String categoria, int estoque, BigDecimal preco) {
-        return new Produto(
+        Produto produto = new Produto(
                 id,
                 nome,
                 "Descrição do produto " + nome,
@@ -85,6 +100,9 @@ class ProdutoServiceImplTest {
                 BigDecimal.valueOf(0.3),
                 CondicaoEnum.NOVO,
                 criarFuncionario());
+        produto.setInformacaoFiscal(perfilShopee());
+        produto.setInformacaoFiscal(perfilShopee());
+        return produto;
     }
 
     @Test
@@ -239,6 +257,7 @@ class ProdutoServiceImplTest {
                 BigDecimal.valueOf(0.3),
                 CondicaoEnum.USADO,
                 funcionario);
+        produtoUsado.setInformacaoFiscal(perfilShopee());
 
         Produto produtoCriado = new Produto(
                 1L,
@@ -256,6 +275,7 @@ class ProdutoServiceImplTest {
                 BigDecimal.valueOf(0.3),
                 CondicaoEnum.USADO,
                 funcionario);
+        produtoCriado.setInformacaoFiscal(perfilShopee());
 
         when(produtoRepository.create(produtoUsado)).thenReturn(produtoCriado);
 
@@ -355,6 +375,7 @@ class ProdutoServiceImplTest {
                 BigDecimal.valueOf(0.3),
                 CondicaoEnum.USADO,
                 funcionario);
+        produtoAtualizado.setInformacaoFiscal(perfilShopee());
 
         when(produtoRepository.update(produtoAtualizado)).thenReturn(produtoAtualizado);
 
@@ -460,6 +481,7 @@ class ProdutoServiceImplTest {
                 BigDecimal.valueOf(0.3),
                 CondicaoEnum.USADO,
                 funcionario);
+        produtoAtualizado.setInformacaoFiscal(perfilShopee());
 
         when(produtoRepository.update(produtoAtualizado)).thenReturn(produtoAtualizado);
 
@@ -613,5 +635,42 @@ class ProdutoServiceImplTest {
         when(produtoRepository.listDesativados(0, 10)).thenReturn(pagina);
 
         assertThat(produtoService.listarDesativados(0, 10).pageItems()).containsExactly(desativado);
+    }
+
+    // ---- Perfil fiscal ----
+
+    @Test
+    void create_ExigePerfilFiscal() {
+        Produto novo = criarProduto(null, "Produto Sem Perfil Fiscal", "Autor", "ACAO", 1, BigDecimal.TEN);
+        novo.setInformacaoFiscal(null);
+
+        assertThatThrownBy(() -> produtoService.create(novo))
+                .isInstanceOf(ValidacaoException.class)
+                .satisfies(e -> assertThat(((ValidacaoException) e).getErros()).containsKey("informacaoFiscal"));
+        verify(produtoRepository, never()).create(any());
+    }
+
+    @Test
+    void create_PerfilFiscalInexistenteResponde400() {
+        Produto novo = criarProduto(null, "Produto Perfil Inexistente", "Autor", "ACAO", 1, BigDecimal.TEN);
+        novo.setInformacaoFiscal(new InformacaoFiscal(999L, null, null, null, null, null, null, null, null, null, null, null));
+        when(informacaoFiscalRepository.findById(999L)).thenThrow(new NoSuchElementException());
+
+        assertThatThrownBy(() -> produtoService.create(novo))
+                .isInstanceOf(RegraDeNegocioException.class)
+                .hasMessageContaining("perfil fiscal");
+        verify(produtoRepository, never()).create(any());
+    }
+
+    @Test
+    void create_GravaComOPerfilFiscalCompletoDoCadastro() {
+        Produto novo = criarProduto(null, "Produto Com Perfil Fiscal", "Autor", "ACAO", 1, BigDecimal.TEN);
+        novo.setInformacaoFiscal(new InformacaoFiscal(1L, null, null, null, null, null, null, null, null, null, null, null));
+        when(produtoRepository.create(any(Produto.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Produto criado = produtoService.create(novo);
+
+        assertThat(criado.getInformacaoFiscal().getNome()).isEqualTo("Padrão Shopee");
+        assertThat(criado.getInformacaoFiscal().getCsosn().codigo()).isEqualTo("102");
     }
 }

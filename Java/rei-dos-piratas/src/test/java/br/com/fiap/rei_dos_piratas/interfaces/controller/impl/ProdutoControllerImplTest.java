@@ -210,4 +210,17 @@ class ProdutoControllerImplTest {
             assertThat(p.urlImagem()).isEqualTo("https://exemplo.com/img?assinatura=3");
         });
     }
+
+    @Test
+    void findById_InformaOPerfilFiscalDoProduto() {
+        Produto produto = criarProduto(1L);
+        produto.setInformacaoFiscal(new br.com.fiap.rei_dos_piratas.domain.entity.fiscal.InformacaoFiscal(
+                3L, "Padrão Shopee", null, null, null, null, null, null, null, null, null, null));
+        when(produtoService.findById(1L)).thenReturn(produto);
+
+        ProdutoOutDto dto = produtoController.findById(1L);
+
+        assertThat(dto.informacaoFiscalId()).isEqualTo(3L);
+        assertThat(dto.informacaoFiscalNome()).isEqualTo("Padrão Shopee");
+    }
 }

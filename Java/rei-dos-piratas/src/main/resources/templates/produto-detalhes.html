@@ -143,6 +143,11 @@
                     <span>Frete calculado no checkout via Melhor Envio</span>
                 </div>
 
+                <p sec:authorize="hasRole('PRODUTO_WRITE')" th:if="${produto.informacaoFiscalNome != null}"
+                   class="text-sm text-gray-600">Perfil fiscal:
+                    <a th:href="@{/web/informacoes-fiscais/{id}/editar(id=${produto.informacaoFiscalId})}"
+                       class="font-semibold text-blue-700" th:text="${produto.informacaoFiscalNome}">Padrão Shopee</a></p>
+
                 <!-- Actions -->
                 <div class="space-y-2 mt-auto">
                     <p th:unless="${produto.ativo}"

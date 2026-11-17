@@ -31,6 +31,12 @@ class PermissoesIntegrationTest {
     @org.springframework.boot.test.mock.mockito.MockBean br.com.fiap.rei_dos_piratas.domain.gateway.GatewayArquivo gatewayArquivo;
     private String token;
 
+    /** Perfil fiscal criado pela migration (todo produto precisa de um). */
+    private long perfilFiscalShopee() {
+        return ((Number) em.createNativeQuery("SELECT id FROM INFORMACOES_FISCAIS WHERE nome = 'Padrão Shopee'")
+                .getSingleResult()).longValue();
+    }
+
     @BeforeEach
     void loginAdminDaMigracao() throws Exception {
         org.mockito.Mockito.when(gatewayArquivo.existe(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
@@ -238,6 +244,41 @@ class PermissoesIntegrationTest {
     }
 
     @Test
+    void perfisFiscaisSaoSoDeQuemCadastraProduto() throws Exception {
+        mvc.perform(post("/auth/cadastro").contentType(MediaType.APPLICATION_JSON).content("""
+                {"user_name":"cliente_fiscal", "nome_completo":"Cliente Fiscal", "email":"cliente-fiscal@example.com",
+                 "senha":"SenhaSegura123", "data_nascimento":"1990-01-01", "sexo":"F",
+                 "cpf":"15350946056", "celular":"11987654324"}
+                """))
+                .andExpect(status().isCreated());
+        em.flush();
+        em.clear();
+        String clienteToken = mapper.readTree(mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"cliente-fiscal@example.com\",\"password\":\"SenhaSegura123\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("token").asText();
+
+        // API
+        mvc.perform(get("/informacoes-fiscais")).andExpect(status().is4xxClientError());
+        mvc.perform(get("/informacoes-fiscais").header("Authorization", "Bearer " + clienteToken))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/informacoes-fiscais/catalogo").header("Authorization", "Bearer " + clienteToken))
+                .andExpect(status().isForbidden());
+        mvc.perform(delete("/informacoes-fiscais/" + perfilFiscalShopee()).header("Authorization", "Bearer " + clienteToken))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/informacoes-fiscais").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        mvc.perform(get("/informacoes-fiscais/catalogo").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+
+        // Painel web
+        mvc.perform(get("/web/informacoes-fiscais").cookie(new Cookie("jwt_token", clienteToken)))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/web/informacoes-fiscais").accept(MediaType.TEXT_HTML)).andExpect(status().is3xxRedirection());
+        mvc.perform(get("/web/informacoes-fiscais").cookie(new Cookie("jwt_token", token)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void visualizacaoPublicaDeImagemSoAssinaImagensDeProduto() throws Exception {
         mvc.perform(get("/produtos/imagem/visualizar").param("key", "financeiro/relatorio.pdf"))
                 .andExpect(status().isBadRequest());
@@ -246,12 +287,12 @@ class PermissoesIntegrationTest {
     @Test
     void adminCriaProdutoEConsultaPedidosNaApi() throws Exception {
         mvc.perform(post("/produtos").header("Authorization", "Bearer " + token)
-                .contentType(MediaType.APPLICATION_JSON).content("""
+                .contentType(MediaType.APPLICATION_JSON).content(("""
                 {"nome":"One Piece Volume Teste", "descricao":"Manga para teste de permissoes",
                  "autor":"Eiichiro Oda", "categoria":"AVENTURA", "preco":29.90,
                  "endereco_imagem":"produtos/3f2b9c1e-8d4a-4b6f-9e2a-1c5d7e9f0a1b/imagem.jpg", "preco_original":29.90, "estoque":10, "altura":20, "largura":14, "profundidade":2, "peso":0.3,
-                 "condicao":"NOVO", "funcionario_id":1}
-                """))
+                 "condicao":"NOVO", "funcionario_id":1, "informacao_fiscal_id":%d}
+                """).formatted(perfilFiscalShopee())))
                 .andExpect(status().isCreated());
         mvc.perform(get("/pedidos/status/PREPARANDO_ENVIO").header("Authorization", "Bearer " + token))
                 .andExpect(status().is2xxSuccessful());
@@ -270,7 +311,8 @@ class PermissoesIntegrationTest {
                 .param("nome", "One Piece Volume Web").param("descricao", "Manga para teste de permissoes")
                 .param("autor", "Eiichiro Oda").param("categoria", "AVENTURA")
                 .param("enderecoImagem", "produtos/3f2b9c1e-8d4a-4b6f-9e2a-1c5d7e9f0a1b/imagem.jpg").param("precoOriginal", "29.90").param("preco", "29.90").param("estoque", "10").param("condicao", "NOVO")
-                .param("altura", "20").param("largura", "14").param("profundidade", "2").param("peso", "0.3"))
+                .param("altura", "20").param("largura", "14").param("profundidade", "2").param("peso", "0.3")
+                .param("informacaoFiscalId", String.valueOf(perfilFiscalShopee())))
                 .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/web/produtos"))
                 .andExpect(flash().attributeExists("successMessage"));
         assertThat(((Number) em.createNativeQuery("SELECT COUNT(*) FROM PRODUTOS WHERE nome = 'One Piece Volume Web'")

@@ -12,7 +12,8 @@ import org.springframework.context.annotation.Configuration;
 public class ProdutoServiceConfig {
 
     @Bean
-    public ProdutoService produtoService(ProdutoRepository repository, Validator validator, GatewayArquivo gatewayArquivo) {
-        return new ProdutoServiceImpl(repository, validator, gatewayArquivo);
+    public ProdutoService produtoService(ProdutoRepository repository, Validator validator, GatewayArquivo gatewayArquivo,
+                                         br.com.fiap.rei_dos_piratas.domain.repository.InformacaoFiscalRepository informacoesFiscais) {
+        return new ProdutoServiceImpl(repository, validator, gatewayArquivo, informacoesFiscais);
     }
 }

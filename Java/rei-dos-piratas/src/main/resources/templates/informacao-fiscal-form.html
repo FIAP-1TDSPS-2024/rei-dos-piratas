@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title th:text="${perfil.id != null} ? 'Editar perfil fiscal' : 'Novo perfil fiscal'">Perfil fiscal</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <th:block th:replace="~{fragments.html :: head-scripts}"></th:block>
+</head>
+<body class="bg-gray-100 text-gray-900 min-h-screen flex flex-col">
+
+<div th:replace="~{fragments.html :: navbar}"></div>
+
+<main class="max-w-3xl w-full mx-auto px-4 py-8 flex-1">
+    <div class="bg-white p-6 sm:p-8 shadow-sm rounded-2xl space-y-6">
+        <div class="flex items-center justify-between">
+            <h1 class="text-2xl font-black" th:text="${perfil.id != null} ? 'Editar perfil fiscal' : 'Novo perfil fiscal'">Perfil fiscal</h1>
+            <a th:href="@{/web/informacoes-fiscais}" class="text-sm text-blue-700">← Perfis fiscais</a>
+        </div>
+
+        <p th:if="${perfil.id != null}" class="text-sm bg-amber-50 border border-amber-200 text-amber-800 rounded-md p-3">
+            Alterar este perfil vale para todos os produtos que o usam. Confira os códigos com o contador.</p>
+
+        <div th:if="${errosValidacao != null and !#maps.isEmpty(errosValidacao)}"
+             class="p-4 bg-red-50 border border-red-200 rounded-md">
+            <p class="text-red-700 font-semibold mb-2">Corrija os erros abaixo:</p>
+            <ul class="list-disc list-inside space-y-1">
+                <li th:each="erro : ${errosValidacao}" class="text-red-600 text-sm" th:text="${erro.value}"></li>
+            </ul>
+        </div>
+        <div th:if="${erroGeral != null}" class="p-4 bg-red-50 border border-red-200 rounded-md text-red-700 text-sm"
+             th:text="${erroGeral}"></div>
+
+        <form th:action="@{/web/informacoes-fiscais/salvar}" method="post" th:object="${perfil}" class="space-y-5 text-sm">
+            <input type="hidden" th:field="*{id}">
+
+            <div>
+                <label for="nome" class="block font-medium text-gray-700 mb-1">Nome do perfil <span class="text-red-500">*</span></label>
+                <input type="text" id="nome" th:field="*{nome}" required maxlength="100"
+                       class="w-full px-3 py-2 border border-gray-300 rounded-md" placeholder="Ex.: Mangá nacional">
+            </div>
+            <div>
+                <label for="descricao" class="block font-medium text-gray-700 mb-1">Descrição</label>
+                <textarea id="descricao" th:field="*{descricao}" maxlength="500" rows="2"
+                          class="w-full px-3 py-2 border border-gray-300 rounded-md"></textarea>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <div>
+                    <label for="ncmId" class="block font-medium text-gray-700 mb-1">NCM <span class="text-red-500">*</span></label>
+                    <select id="ncmId" th:field="*{ncmId}" required class="w-full px-3 py-2 border border-gray-300 rounded-md bg-white">
+                        <option value="">Selecione</option>
+                        <option th:each="c : ${catalogo.ncms}" th:value="${c.id}" th:text="${c.codigo + ' - ' + c.nome}"></option>
+                    </select>
+                </div>
+                <div>
+                    <label for="origemId" class="block font-medium text-gray-700 mb-1">Origem <span class="text-red-500">*</span></label>
+                    <select id="origemId" th:field="*{origemId}" required class="w-full px-3 py-2 border border-gray-300 rounded-md bg-white">
+                        <option value="">Selecione</option>
+                        <option th:each="c : ${catalogo.origens}" th:value="${c.id}" th:text="${c.codigo + ' - ' + c.nome}"></option>
+                    </select>
+                </div>
+                <div>
+                    <label for="cfopEstadualId" class="block font-medium text-gray-700 mb-1">CFOP venda no mesmo estado <span class="text-red-500">*</span></label>
+                    <select id="cfopEstadualId" th:field="*{cfopEstadualId}" required class="w-full px-3 py-2 border border-gray-300 rounded-md bg-white">
+                        <option value="">Selecione</option>
+                        <option th:each="c : ${catalogo.cfops}" th:if="${#strings.startsWith(c.codigo, '5')}"
+                                th:value="${c.id}" th:text="${c.codigo + ' - ' + c.nome}"></option>
+                    </select>
+                </div>
+                <div>
+                    <label for="cfopInterestadualId" class="block font-medium text-gray-700 mb-1">CFOP venda para outros estados <span class="text-red-500">*</span></label>
+                    <select id="cfopInterestadualId" th:field="*{cfopInterestadualId}" required class="w-full px-3 py-2 border border-gray-300 rounded-md bg-white">
+                        <option value="">Selecione</option>
+                        <option th:each="c : ${catalogo.cfops}" th:if="${#strings.startsWith(c.codigo, '6')}"
+                                th:value="${c.id}" th:text="${c.codigo + ' - ' + c.nome}"></option>
+                    </select>
+                </div>
+                <div>
+                    <label for="csosnId" class="block font-medium text-gray-700 mb-1">CSOSN <span class="text-red-500">*</span></label>
+                    <select id="csosnId" th:field="*{csosnId}" required class="w-full px-3 py-2 border border-gray-300 rounded-md bg-white">
+                        <option value="">Selecione</option>
+                        <option th:each="c : ${catalogo.csosns}" th:value="${c.id}" th:text="${c.codigo + ' - ' + c.nome}"></option>
+                    </select>
+                </div>
+                <div>
+                    <label for="unidadeId" class="block font-medium text-gray-700 mb-1">Unidade <span class="text-red-500">*</span></label>
+                    <select id="unidadeId" th:field="*{unidadeId}" required class="w-full px-3 py-2 border border-gray-300 rounded-md bg-white">
+                        <option value="">Selecione</option>
+                        <option th:each="c : ${catalogo.unidades}" th:value="${c.id}" th:text="${c.codigo + ' - ' + c.nome}"></option>
+                    </select>
+                </div>
+                <div>
+                    <label for="cstPisId" class="block font-medium text-gray-700 mb-1">CST do PIS <span class="text-red-500">*</span></label>
+                    <select id="cstPisId" th:field="*{cstPisId}" required class="w-full px-3 py-2 border border-gray-300 rounded-md bg-white">
+                        <option value="">Selecione</option>
+                        <option th:each="c : ${catalogo.cstsPisCofins}" th:value="${c.id}" th:text="${c.codigo + ' - ' + c.nome}"></option>
+                    </select>
+                </div>
+                <div>
+                    <label for="cstCofinsId" class="block font-medium text-gray-700 mb-1">CST da COFINS <span class="text-red-500">*</span></label>
+                    <select id="cstCofinsId" th:field="*{cstCofinsId}" required class="w-full px-3 py-2 border border-gray-300 rounded-md bg-white">
+                        <option value="">Selecione</option>
+                        <option th:each="c : ${catalogo.cstsPisCofins}" th:value="${c.id}" th:text="${c.codigo + ' - ' + c.nome}"></option>
+                    </select>
+                </div>
+                <div class="sm:col-span-2">
+                    <label for="cestId" class="block font-medium text-gray-700 mb-1">CEST <span class="text-gray-400 font-normal">(só com substituição tributária)</span></label>
+                    <select id="cestId" th:field="*{cestId}" class="w-full px-3 py-2 border border-gray-300 rounded-md bg-white">
+                        <option value="">Sem CEST</option>
+                        <option th:each="c : ${catalogo.cests}" th:value="${c.id}" th:text="${c.codigo + ' - ' + c.nome}"></option>
+                    </select>
+                </div>
+            </div>
+
+            <p class="text-xs text-gray-500">CSOSN 300 (imune) só vale para livros, jornais e periódicos (NCM 4901, 4902 ou 4903).</p>
+
+            <div class="flex gap-3 pt-2">
+                <button type="submit" class="px-5 py-2 bg-yellow-400 text-gray-900 font-bold rounded-lg hover:bg-yellow-500">Salvar</button>
+                <a th:href="@{/web/informacoes-fiscais}" class="px-5 py-2 border border-gray-300 rounded-lg text-gray-700">Cancelar</a>
+            </div>
+        </form>
+    </div>
+</main>
+
+<div th:replace="~{fragments.html :: footer}"></div>
+</body>
+</html>

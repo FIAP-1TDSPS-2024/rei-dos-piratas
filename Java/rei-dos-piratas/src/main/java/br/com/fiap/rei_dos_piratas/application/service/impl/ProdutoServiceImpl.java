@@ -29,8 +29,11 @@ public class ProdutoServiceImpl implements ProdutoService {
     private final ProdutoRepository repository;
     private final Validator validator;
     private final GatewayArquivo gatewayArquivo;
+    private final br.com.fiap.rei_dos_piratas.domain.repository.InformacaoFiscalRepository informacoesFiscais;
 
-    public ProdutoServiceImpl(ProdutoRepository repository, Validator validator, GatewayArquivo gatewayArquivo) {
+    public ProdutoServiceImpl(ProdutoRepository repository, Validator validator, GatewayArquivo gatewayArquivo,
+                              br.com.fiap.rei_dos_piratas.domain.repository.InformacaoFiscalRepository informacoesFiscais) {
+        this.informacoesFiscais = informacoesFiscais;
         this.repository = repository;
         this.validator = validator;
         this.gatewayArquivo = gatewayArquivo;
@@ -60,6 +63,7 @@ public class ProdutoServiceImpl implements ProdutoService {
         log.info("[PRODUTO] Criando novo produto - nome='{}', preço={}, estoque={}",
                 produto.getNome(), produto.getPreco(), produto.getEstoque());
         validar(produto);
+        produto.setInformacaoFiscal(perfilFiscalCadastrado(produto.getInformacaoFiscal().getId()));
         exigirImagemEnviada(produto.getEnderecoImagem());
         Produto produtoCriado = this.repository.create(produto);
         log.info("[PRODUTO] Produto criado com sucesso - ID={}, nome='{}'", produtoCriado.getId(), produtoCriado.getNome());
@@ -71,6 +75,7 @@ public class ProdutoServiceImpl implements ProdutoService {
     public Produto update(Produto produto) {
         log.info("[PRODUTO] Atualizando produto ID={}", produto.getId());
         validar(produto);
+        produto.setInformacaoFiscal(perfilFiscalCadastrado(produto.getInformacaoFiscal().getId()));
         Produto atual = buscarAtual(produto.getId());
         if (atual != null && !atual.isAtivo()) {
             // Editar não reativa: o formulário e a API não trazem o campo "ativo"
@@ -151,6 +156,16 @@ public class ProdutoServiceImpl implements ProdutoService {
         if (!gatewayArquivo.existe(enderecoImagem)) {
             log.warn("[PRODUTO] Imagem informada ainda não foi enviada ao armazenamento");
             throw new RegraDeNegocioException("A imagem do produto ainda não foi enviada. Selecione a imagem novamente.");
+        }
+    }
+
+    /** O produto chega só com o id do perfil (API ou formulário): usa o perfil cadastrado. */
+    private br.com.fiap.rei_dos_piratas.domain.entity.fiscal.InformacaoFiscal perfilFiscalCadastrado(Long id) {
+        try {
+            return informacoesFiscais.findById(id);
+        } catch (NoSuchElementException e) {
+            log.warn("[PRODUTO] Perfil fiscal ID={} não encontrado", id);
+            throw new RegraDeNegocioException("O perfil fiscal " + id + " não existe. Escolha um perfil fiscal cadastrado.");
         }
     }
 

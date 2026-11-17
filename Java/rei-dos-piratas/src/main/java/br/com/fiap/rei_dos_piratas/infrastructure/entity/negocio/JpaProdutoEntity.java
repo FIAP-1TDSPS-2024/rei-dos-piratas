@@ -63,4 +63,8 @@ public class JpaProdutoEntity {
 
     @Column(nullable = false)
     private boolean ativo = true;
+
+    @ManyToOne(fetch = FetchType.EAGER, optional = false)
+    @JoinColumn(name = "informacao_fiscal_id")
+    private br.com.fiap.rei_dos_piratas.infrastructure.entity.fiscal.JpaInformacaoFiscalEntity informacaoFiscal;
 }

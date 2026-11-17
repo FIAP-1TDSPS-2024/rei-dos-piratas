@@ -66,6 +66,9 @@ public class Produto {
 
     private Funcionario funcionario;
 
+    @NotNull(message = "O perfil fiscal do produto é obrigatório")
+    private br.com.fiap.rei_dos_piratas.domain.entity.fiscal.InformacaoFiscal informacaoFiscal;
+
     /** Produto "excluído" fica inativo: sai das vendas novas, mas continua nos pedidos e devoluções. */
     private boolean ativo = true;
 

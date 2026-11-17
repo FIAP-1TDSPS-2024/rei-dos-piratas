@@ -1,5 +1,6 @@
 package br.com.fiap.rei_dos_piratas.interfaces.mapper.negocio;
 
+import br.com.fiap.rei_dos_piratas.domain.entity.fiscal.InformacaoFiscal;
 import br.com.fiap.rei_dos_piratas.domain.entity.Produto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.ProdutoInDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.ProdutoOutDto;
@@ -10,7 +11,7 @@ public class ProdutoDtoMapper {
         if (produtoDto == null) {
             return null;
         }
-        return new Produto(
+        Produto produto = new Produto(
                 produtoDto.id(),
                 produtoDto.nome(),
                 produtoDto.descricao(),
@@ -27,6 +28,13 @@ public class ProdutoDtoMapper {
                 produtoDto.condicao(),
                 null
                 );
+        if (produtoDto.informacaoFiscalId() != null) {
+            // Só o id: o serviço troca pelo perfil cadastrado
+            InformacaoFiscal perfil = new InformacaoFiscal();
+            perfil.setId(produtoDto.informacaoFiscalId());
+            produto.setInformacaoFiscal(perfil);
+        }
+        return produto;
     }
 
     public static ProdutoOutDto toDto(Produto produto) {
@@ -49,7 +57,9 @@ public class ProdutoDtoMapper {
                 produto.getProfundidade(),
                 produto.getPeso(),
                 produto.getCondicao()
-        ).comAtivo(produto.isAtivo());
+        ).comAtivo(produto.isAtivo())
+                .comInformacaoFiscal(produto.getInformacaoFiscal() == null ? null : produto.getInformacaoFiscal().getId(),
+                        produto.getInformacaoFiscal() == null ? null : produto.getInformacaoFiscal().getNome());
     }
 
     private ProdutoDtoMapper() {}

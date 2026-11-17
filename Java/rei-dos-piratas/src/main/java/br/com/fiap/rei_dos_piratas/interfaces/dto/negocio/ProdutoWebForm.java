@@ -33,6 +33,9 @@ public class ProdutoWebForm {
     private BigDecimal peso;
     private CondicaoEnum condicao;
     private Long funcionarioId;
+    private Long informacaoFiscalId;
+    /** Só para exibir no detalhe. */
+    private String informacaoFiscalNome;
     /** Só para exibir a imagem atual (URL pré-assinada); não volta no POST nem é gravada. */
     private String urlImagem;
     /** Só para exibir; o "ativo" gravado não muda pelo formulário. */
@@ -56,6 +59,8 @@ public class ProdutoWebForm {
         form.setPeso(dto.peso());
         form.setCondicao(dto.condicao());
         form.setUrlImagem(dto.urlImagem());
+        form.setInformacaoFiscalId(dto.informacaoFiscalId());
+        form.setInformacaoFiscalNome(dto.informacaoFiscalNome());
         form.setAtivo(dto.ativo());
         return form;
     }
@@ -64,7 +69,7 @@ public class ProdutoWebForm {
         return new ProdutoInDto(
                 id, nome, descricao, autor, categoria, enderecoImagem,
                 preco, precoOriginal, estoque, altura, largura,
-                profundidade, peso, condicao, funcionarioId
+                profundidade, peso, condicao, funcionarioId, informacaoFiscalId
         );
     }
 }

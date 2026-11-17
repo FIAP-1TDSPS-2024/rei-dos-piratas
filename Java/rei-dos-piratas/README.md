@@ -133,8 +133,8 @@ Os erros seguem o `GlobalExceptionHandler`:
 | GET | `/produtos/{id}` | público | Busca um produto |
 | GET | `/produtos/imagem/visualizar?key={key}` | público | URL pré-assinada (2 h) para ver uma imagem de produto. Só aceita chaves `produtos/<uuid>/imagem.<png\|jpg\|webp>`: outra key responde `400` |
 | POST | `/produtos/imagem/upload` | `PRODUTO_WRITE` | Corpo `{"content_type": "image/png"}` (PNG, JPEG ou WEBP). Devolve `key` e `url` (PUT, 5 min, presa ao `Content-Type`) para enviar a imagem direto ao S3. Formato não suportado: `400`; S3 indisponível ou bucket não configurado: `502` |
-| POST | `/produtos` | `PRODUTO_WRITE` | Cria um produto |
-| PUT | `/produtos` | `PRODUTO_WRITE` | Atualiza um produto |
+| POST | `/produtos` | `PRODUTO_WRITE` | Cria um produto. `informacao_fiscal_id` (perfil fiscal) é obrigatório |
+| PUT | `/produtos` | `PRODUTO_WRITE` | Atualiza um produto (também exige `informacao_fiscal_id`) |
 | GET | `/produtos/desativados` | `PRODUTO_WRITE` | Lista os produtos desativados (paginado; `204` se não houver) |
 | PUT | `/produtos/{id}/reativar` | `PRODUTO_WRITE` | Devolve o produto à loja (`204`; repetir não é erro; id inexistente: `404`) |
 | DELETE | `/produtos/{id}` | `PRODUTO_WRITE` | **Desativa** o produto (não apaga): sai da listagem e das vendas novas, mas continua nos pedidos, carrinhos e devoluções. Repetir não é erro; id inexistente: `404` |
@@ -153,6 +153,31 @@ Os erros seguem o `GlobalExceptionHandler`:
 - Produtos antigos com URL completa continuam exibidos como estão (legado); a chave só é exigida quando a imagem é trocada.
 - Se o S3 falhar na leitura, `url_imagem` vem nulo e a vitrine continua funcionando.
 - O bucket precisa de **CORS** liberando `PUT` da origem do site com o header `Content-Type`, senão o navegador bloqueia o envio.
+
+### Informações fiscais — `/informacoes-fiscais` (`PRODUTO_WRITE`)
+
+Perfis fiscais reutilizados pelos produtos na emissão da nota (vários produtos : 1 perfil). No Simples Nacional o imposto não é calculado por nota: o perfil só traz a classificação.
+
+| Método | Endpoint | Descrição |
+|---|---|---|
+| GET | `/informacoes-fiscais` | Lista os perfis (paginado; `204` se não houver) |
+| GET | `/informacoes-fiscais/catalogo` | Códigos cadastrados para montar um perfil: NCM, origem, CFOP, CSOSN, CST de PIS/COFINS, CEST e unidade |
+| GET | `/informacoes-fiscais/{id}` | Busca um perfil |
+| POST | `/informacoes-fiscais` | Cria um perfil (`201`) |
+| PUT | `/informacoes-fiscais/{id}` | Atualiza um perfil; vale para todos os produtos que o usam |
+| DELETE | `/informacoes-fiscais/{id}` | Exclui um perfil sem produtos (`204`); em uso responde `400` |
+
+- **Corpo do POST/PUT:** `nome`, `descricao`, `ncm_id`, `origem_id`, `cfop_estadual_id`, `cfop_interestadual_id`, `csosn_id`, `unidade_id`, `cst_pis_id`, `cst_cofins_id` e `cest_id` (opcional).
+- **Ids dos códigos:** o id é o próprio número oficial (ex.: `ncm_id: 49030000`, `cst_pis_id: 49`). Só a unidade usa id de cadastro. A resposta traz cada código com `codigo` já formatado como vai na nota (com zeros à esquerda; na unidade, a sigla).
+- **Regras (`400`, mensagem por campo):**
+  - código inexistente;
+  - CFOP do mesmo estado precisa começar com 5, e o de outros estados com 6;
+  - CSOSN 300 (imune) só com NCM de livros, jornais e periódicos (4901, 4902 ou 4903);
+  - nome repetido.
+- **Carga inicial (migration `V45`):**
+  - os códigos oficiais de origem, CSOSN e CST de PIS/COFINS;
+  - um recorte de NCM e CFOP com o que a loja vende;
+  - o perfil "Padrão Shopee", com a configuração atual da Shopee (NCM 49030000, origem 0, CFOP 5102/6102, CSOSN 102, UN, PIS/COFINS 49). Os produtos que já existiam ficaram com esse perfil.
 
 ### Carrinho — `/carrinho` (cliente)
 
@@ -317,6 +342,7 @@ Respostas do `POST /pedidos` com cartão:
   - estornos, com o link de dados bancários do boleto;
   - pedido de devolução.
 - **Funcionário:**
+  - `/web/informacoes-fiscais`, o cadastro dos perfis fiscais (o produto escolhe um perfil no formulário);
   - `/web/produtos/desativados`, os produtos desativados, com o botão "Reativar";
   - `/web/produtos/novo|editar|excluir`, a gestão de produtos. A imagem é escolhida no formulário e enviada direto ao S3 (`assets/produto-imagem.js`: PNG, JPEG ou WEBP até 5 MB; salvar fica bloqueado durante o envio);
   - `/web/pedidos`, o painel de envio (o detalhe mostra pagamento, estornos e cancelamento);

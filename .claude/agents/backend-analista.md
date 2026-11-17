@@ -35,6 +35,8 @@ Responda **sempre em português (pt-BR)**: relatórios, planos, achados, pergunt
 
 **Produto** — exclusão é desativação (`ativo`, migration `V43`): nada de `deleteById` em `PRODUTOS` (FK de carrinho, pedido e devolução). Listagem só de ativos (desativados em `listDesativados`, só para `PRODUTO_WRITE`); venda nova exige `Produto.exigirDisponivel()`; reativação por `Produto.reativar()`.
 
+**Informações fiscais** — perfil `InformacaoFiscal` (N produtos : 1 perfil, obrigatório no produto) com códigos em tabelas próprias (id = número oficial, `codigo()` formata). Regras em `InformacaoFiscal` (CFOP 5/6, CSOSN 300 só livros). Serviço `InformacaoFiscalService` resolve os códigos pelo catálogo (`CatalogoFiscalRepository`) e recusa nome repetido e exclusão de perfil em uso. Simples Nacional: sem cálculo de imposto por nota.
+
 **Arquivos (S3)** — porta `GatewayArquivo` (adaptador `external_interface/file_upload/GatewayUploadArquivo`, que traduz `SdkException`/`S3Exception` e o bucket vazio em `ArmazenamentoArquivoException`); regras da chave em `domain/entity/ImagemProduto` e `TipoImagemEnum`; o produto guarda só a chave.
 
 **CEP (ViaCEP)** — porta `GatewayCep` (adaptador `external_interface/viacep/GatewayCepViaCep`, contrato em `GatewayCepViaCepTest`); `EnderecoService.save` aplica os dados do CEP (`Endereco.aplicarCep`) e recusa CEP inexistente; falha do ViaCEP vira `ApiExternaException`.

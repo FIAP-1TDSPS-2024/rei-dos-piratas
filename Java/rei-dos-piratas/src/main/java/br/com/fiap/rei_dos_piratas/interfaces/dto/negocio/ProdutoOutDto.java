@@ -24,7 +24,9 @@ public record ProdutoOutDto(
         /** URL para exibir a imagem (pré-assinada e temporária); {@code enderecoImagem} guarda só a chave. */
         String urlImagem,
         /** false = produto desativado ("excluído"): fora das vendas, mas ainda nos pedidos antigos. */
-        boolean ativo
+        boolean ativo,
+        Long informacaoFiscalId,
+        String informacaoFiscalNome
 ) {
     /** Sem a URL de exibição (preenchida depois pelo controller). */
     public ProdutoOutDto(Long id, String nome, String descricao, String autor, CategoriaEnum categoria,
@@ -32,16 +34,21 @@ public record ProdutoOutDto(
                          BigDecimal altura, BigDecimal largura, BigDecimal profundidade, BigDecimal peso,
                          CondicaoEnum condicao) {
         this(id, nome, descricao, autor, categoria, enderecoImagem, preco, precoOriginal, estoque,
-                altura, largura, profundidade, peso, condicao, null, true);
+                altura, largura, profundidade, peso, condicao, null, true, null, null);
     }
 
     public ProdutoOutDto comUrlImagem(String url) {
         return new ProdutoOutDto(id, nome, descricao, autor, categoria, enderecoImagem, preco, precoOriginal, estoque,
-                altura, largura, profundidade, peso, condicao, url, ativo);
+                altura, largura, profundidade, peso, condicao, url, ativo, informacaoFiscalId, informacaoFiscalNome);
     }
 
     public ProdutoOutDto comAtivo(boolean ativo) {
         return new ProdutoOutDto(id, nome, descricao, autor, categoria, enderecoImagem, preco, precoOriginal, estoque,
-                altura, largura, profundidade, peso, condicao, urlImagem, ativo);
+                altura, largura, profundidade, peso, condicao, urlImagem, ativo, informacaoFiscalId, informacaoFiscalNome);
+    }
+
+    public ProdutoOutDto comInformacaoFiscal(Long id, String nome) {
+        return new ProdutoOutDto(this.id, this.nome, descricao, autor, categoria, enderecoImagem, preco, precoOriginal,
+                estoque, altura, largura, profundidade, peso, condicao, urlImagem, ativo, id, nome);
     }
 }

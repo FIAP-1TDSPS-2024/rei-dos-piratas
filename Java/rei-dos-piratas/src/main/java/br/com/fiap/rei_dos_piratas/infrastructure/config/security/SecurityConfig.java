@@ -94,6 +94,8 @@ public class SecurityConfig {
                                 "/web/produtos/*/editar", "/web/produtos/*/excluir",
                                 "/web/produtos/imagem/**", "/web/produtos/desativados",
                                 "/web/produtos/*/reativar").hasRole("PRODUTO_WRITE")
+                        // Perfis fiscais dos produtos (API e painel): quem cadastra produto
+                        .requestMatchers("/informacoes-fiscais/**", "/web/informacoes-fiscais/**").hasRole("PRODUTO_WRITE")
                         // Gerenciamento funcionários
                         .requestMatchers(HttpMethod.PUT, "/funcionarios/**").hasRole("FUNCIONARIO_WRITE")
                         .requestMatchers(HttpMethod.POST, "/funcionarios/**").hasRole("FUNCIONARIO_WRITE")
