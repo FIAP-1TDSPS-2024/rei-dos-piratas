@@ -56,6 +56,7 @@ As variáveis de ambiente podem ficar num arquivo `.env`. O `compose.yaml` já o
 | S3 | `S3_BUCKET_NAME_PRODUTOS`, `AWS_REGION` | Bucket das imagens de produto. Sem ele o upload responde `502` ("não configurado"). Credenciais pela cadeia padrão da AWS (IAM role em produção) |
 | ViaCEP | `CEP_URL` | Padrão: `https://viacep.com.br`. Consulta de CEP no cadastro de endereço |
 | Melhor Envio | `ME_URL`, `ME_CLIENT_ID`, `ME_SECRET`, `ME_REDIRECT_URI`, `ME_SERVICE_DEVOLUCAO` | `ME_SERVICE_DEVOLUCAO` é o id do serviço de entrega usado no frete reverso |
+| SysVelox (NF-e) | `SYSVELOX_URL`, `SYSVELOX_API_KEY`, `SYSVELOX_COMPANY_ID` | Padrão da URL: `https://api.sysvelox.com`. A chave (`sk_test_`/`sk_live_`) define o ambiente. Só o client existe por enquanto; a emissão ainda não está ligada aos pedidos |
 | Parcelamento | `PAGAMENTO_PARCELAMENTO_VALOR_MINIMO`, `PAGAMENTO_PARCELAMENTO_MAX_PARCELAS` | Padrões: `100.00` (abaixo disso, só à vista) e `3` parcelas |
 | Boleto | `PAGAMENTO_BOLETO_DIAS_VENCIMENTO` | Padrão: `3` dias corridos |
 | SQS | `SQS_ENABLED`, `SQS_QUEUE_NAME`, `AWS_REGION` | O listener só existe com `SQS_ENABLED=true`. Região padrão: `sa-east-1`. Credenciais pela cadeia padrão da AWS (IAM role em produção). Ajuste fino: `SQS_MAX_CONCURRENT_MESSAGES`, `SQS_MAX_MESSAGES_PER_POLL`, `SQS_POLL_TIMEOUT`, `SQS_VISIBILITY_TIMEOUT` |
