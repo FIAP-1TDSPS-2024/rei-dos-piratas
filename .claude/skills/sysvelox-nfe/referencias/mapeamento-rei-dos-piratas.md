@@ -60,4 +60,6 @@ usa a chave da nota (o adaptador de frete já tem um `InvoiceDto`, e o `Pedido` 
 - `rejected`: gravar código e motivo; aviso ao funcionário no painel; corrigir o cadastro fiscal e reemitir.
 - **Cancelamento do pedido** com nota autorizada: `POST /cancelamento` dentro do prazo legal. Fora do prazo, a
   saída é outra (ver skill tributária), não um cancelamento.
-- **Devolução concluída:** nota de devolução (`finalidade: 4`, `documento_referenciado` = chave original); ver **P-08**.
+- **Devolução concluída (cliente devolve à loja):** só implementar depois de fechar **P-08** (o contador confirma que
+  a loja emite nota de entrada e com que dados) e **P-12** (a SysVelox emite nota de entrada). O exemplo `finalidade: 4`
+  da documentação é de devolução ao fornecedor, não serve para esse caso sem confirmação.

@@ -2,6 +2,12 @@
 
 Registre cada atualização: data, o que mudou, a fonte e quem atualizou. O mais recente fica no topo.
 
+## 2026-11-21 — correção após o primeiro uso
+
+- `consulta-cancelamento-documentos.md`: o título "Devolução de mercadoria (NF-e de entrada)" era uma suposição. A
+  documentação só mostra a devolução ao fornecedor (nota de saída). Título corrigido e pendência P-12 aberta (a API
+  emite NF-e de entrada?).
+
 ## 2026-11-21 — criação
 
 - Skill criada a partir da documentação oficial consultada em 2026-11-21 ([S-01] a [S-10]).

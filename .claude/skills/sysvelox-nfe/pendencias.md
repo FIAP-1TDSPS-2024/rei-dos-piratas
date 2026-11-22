@@ -15,6 +15,7 @@ Ao resolver, mova para "Resolvidas" com a data, a fonte e a resposta, e atualize
 | P-08 | Devolução de consumidor pessoa física: a loja emite nota de entrada? Qual destinatário, CFOP e indicadores? | [S-03] §13 (exemplo com fornecedor) | contador (skill tributária) + teste na homologação |
 | P-09 | Por quanto tempo a SysVelox guarda XML e PDF | não documentado | perguntar ao suporte; enquanto isso, guardar o XML do nosso lado |
 | P-10 | Corpo do webhook: `danfe_url_a4` e `cancelled_at` estão no `llms-full.txt`, mas não no schema `WebhookEvento` | [S-08] §7 vs [S-09] | tratar todos os campos como opcionais; confirmar com o suporte |
+| P-12 | A API emite NF-e de **entrada** (`tpNF=0`)? O OpenAPI 1.0.0 não tem campo de tipo de operação, e o exemplo de devolução (§13) é de devolução ao fornecedor (saída). Sem isso, não há como emitir pela SysVelox a nota de entrada da devolução feita pelo cliente | [S-03] §13, [S-09] (busca por `tp_nf`, `tipo_operacao`, `entrada`: nada) | perguntar ao suporte da SysVelox; depende também de P-08 (se a nota de entrada é exigida) |
 | P-11 | Se e quando enviar `cst_ibs_cbs`/`cclass_trib`/`ibs_cbs` numa empresa do Simples Nacional | [S-03] §8 | skill tributária (`reforma-tributaria.md`) + contador |
 
 ## Resolvidas

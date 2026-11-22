@@ -30,7 +30,12 @@
   > Fonte: [S-03] §14 · essas duas rotas **não estão no OpenAPI 1.0.0**: **PENDENTE P-06**
 - **Carta de correção** (CC-e): a SysVelox cita o evento na listagem, mas não documenta como emiti-la. **PENDENTE P-07**.
 
-## Devolução de mercadoria (NF-e de entrada)
+## Devolução de mercadoria (`finalidade: 4`)
+
+> Correção de 2026-11-21: este título dizia "NF-e de entrada". A documentação **não** diz isso. O OpenAPI 1.0.0
+> não tem campo de tipo de operação (entrada/saída, `tpNF`), e o exemplo da SysVelox é a devolução **ao fornecedor**
+> (destinatário "Fornecedor Original", `ind_final: 0`), ou seja, uma nota de **saída** de devolução de compra.
+> Se a API emite NF-e de **entrada** (necessária quando o cliente devolve à loja) não está documentado: **PENDENTE P-12**
 
 Payload documentado [S-03] §13:
 
