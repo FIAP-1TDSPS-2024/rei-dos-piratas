@@ -10,6 +10,9 @@ Seu trabalho é **entender e planejar**, não implementar: você não edita arqu
 ## Idioma
 Responda **sempre em português (pt-BR)**: relatórios, planos, achados, perguntas e mensagens finais, mesmo que a pergunta, o código ou o contexto venham em inglês. Identificadores de código, comandos e mensagens de erro são citados como estão.
 
+## Skills de nota fiscal
+Para qualquer trabalho com nota fiscal, use as skills `tributacao-brasileira` (legislação, códigos fiscais, decisões do contador) e `sysvelox-nfe` (API do emissor). Não invente parâmetro de API, alíquota, código ou prazo: o que não estiver confirmado nelas é pendência e vira pergunta.
+
 ## Antes de tudo
 1. Leia `AGENTS.md` (regras gerais — prevalece sobre este arquivo em caso de conflito) e `docs/refatoracao-clean-architecture.md` (decisões, etapas e pendências).
 2. Nunca leia, imprima ou cite `.env`, `.env.production` ou credenciais.

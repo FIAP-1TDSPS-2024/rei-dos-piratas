@@ -1,0 +1,4472 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "SysVelox Fiscal API",
+    "version": "1.0.0",
+    "description": "API REST para emissão de NF-e (mod. 55), NFC-e (mod. 65) e NFS-e (padrão nacional). Processamento assíncrono: a emissão responde `202 processando`; o resultado chega por webhook ou por `GET /v1/notas/{id}`.\n\n**Ambientes.** O ambiente é decidido pela API Key: `sk_test_…` (teste) ou `sk_live_…` (produção). Nunca é um campo do payload.\n\n**Sandbox sem certificado.** Com uma chave `sk_test_` e uma empresa sem certificado digital de teste, a API opera em modo sandbox: valida e monta o XML de verdade, assina com um certificado efêmero e devolve uma autorização **simulada** (sem SEFAZ/prefeitura e sem valor fiscal). Documentos simulados trazem `\"simulado\": true`.\n\n**Fluxo mínimo:** cadastre-se em https://api.sysvelox.com/cadastro.php → cadastre o CNPJ em Minha conta → Empresas → gere uma chave `sk_test_` em Chaves → `POST /v1/nfce` → `GET /v1/notas/{id}`.\n\nValores monetários são sempre inteiros em centavos (`*_cents`).",
+    "contact": {
+      "name": "SysVelox",
+      "url": "https://api.sysvelox.com"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://api.sysvelox.com",
+      "description": "Produção"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Emissão"
+    },
+    {
+      "name": "Consulta"
+    },
+    {
+      "name": "Cancelamento"
+    },
+    {
+      "name": "Empresas",
+      "description": "Cadastro de CNPJs, certificado A1, CSC, logo e numeração pela API (o mesmo que o painel faz). Isolado por conta: um CNPJ de outra conta responde 404."
+    },
+    {
+      "name": "Notas recebidas (DF-e)",
+      "description": "Notas fiscais emitidas CONTRA o CNPJ da empresa, consultadas na SEFAZ com o certificado A1 de produção que a API já guarda. Só chaves `sk_live_`. Recurso novo."
+    },
+    {
+      "name": "Consultas fiscais",
+      "description": "Consultas que exigem certificado A1 (cadastro de GTIN/NCM/CEST e tabela de cClassTrib), com cache. Só chaves `sk_live_`. Recurso novo."
+    }
+  ],
+  "paths": {
+    "/v1/nfce": {
+      "post": {
+        "operationId": "emitirNfce",
+        "tags": [
+          "Emissão"
+        ],
+        "summary": "Emitir NFC-e (modelo 65)",
+        "description": "Cupom fiscal ao consumidor. Destinatário opcional. Exige `Idempotency-Key`.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chave única por operação (ex.: id da venda no seu sistema). Repetir a mesma chave com o mesmo corpo devolve a operação original, sem duplicar a emissão. Mesma chave com corpo diferente retorna 409.",
+            "schema": {
+              "type": "string",
+              "maxLength": 190
+            },
+            "example": "venda-123456"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmitirNfDocumento"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Aceito para processamento assíncrono. Acompanhe por webhook ou GET /v1/notas/{id}.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accepted"
+                },
+                "example": {
+                  "id": "nf_0123456789abcdef0123456789abcdef",
+                  "tipo": "nfce",
+                  "status": "processando"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Requisição malformada (JSON inválido, Idempotency-Key ausente).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Empresa ou documento não encontrado nesta conta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency-Key já usada com um corpo diferente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Payload bem formado, mas inválido (veja error.field e error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite de requisições por minuto excedido (veja Retry-After).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "`FRANCHISE_EXCEEDED`: franquia mensal do plano gratuito esgotada (só em produção; renova no dia 1º). As notas ainda em processamento também contam, então o bloqueio vale no limite exato, mesmo num pico de envios.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Indisponibilidade temporária.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/nfe": {
+      "post": {
+        "operationId": "emitirNfe",
+        "tags": [
+          "Emissão"
+        ],
+        "summary": "Emitir NF-e (modelo 55)",
+        "description": "Nota entre empresas. Recomenda-se informar `destinatario` completo, com endereço e IE.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chave única por operação (ex.: id da venda no seu sistema). Repetir a mesma chave com o mesmo corpo devolve a operação original, sem duplicar a emissão. Mesma chave com corpo diferente retorna 409.",
+            "schema": {
+              "type": "string",
+              "maxLength": 190
+            },
+            "example": "venda-123456"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmitirNfDocumento"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Aceito para processamento assíncrono. Acompanhe por webhook ou GET /v1/notas/{id}.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accepted"
+                },
+                "example": {
+                  "id": "nf_0123456789abcdef0123456789abcdef",
+                  "tipo": "nfe",
+                  "status": "processando"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Requisição malformada (JSON inválido, Idempotency-Key ausente).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Empresa ou documento não encontrado nesta conta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency-Key já usada com um corpo diferente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Payload bem formado, mas inválido (veja error.field e error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite de requisições por minuto excedido (veja Retry-After).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "`FRANCHISE_EXCEEDED`: franquia mensal do plano gratuito esgotada (só em produção; renova no dia 1º). As notas ainda em processamento também contam, então o bloqueio vale no limite exato, mesmo num pico de envios.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Indisponibilidade temporária.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/nfse": {
+      "post": {
+        "operationId": "emitirNfse",
+        "tags": [
+          "Emissão"
+        ],
+        "summary": "Emitir NFS-e (padrão nacional)",
+        "description": "Prestação de serviços pelo padrão nacional, nos municípios habilitados na plataforma (lista sempre atual: https://api.sysvelox.com/docs/municipios.php ; em JSON: https://api.sysvelox.com/docs/municipios.php?formato=json). O município considerado é o do cadastro da empresa (não o do tomador). Município não habilitado → `422 MUNICIPALITY_NOT_ADHERENT` já no POST (definitivo; nenhum documento é criado; solicite a integração em https://api.sysvelox.com/solicitar-municipio.php).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chave única por operação (ex.: id da venda no seu sistema). Repetir a mesma chave com o mesmo corpo devolve a operação original, sem duplicar a emissão. Mesma chave com corpo diferente retorna 409.",
+            "schema": {
+              "type": "string",
+              "maxLength": 190
+            },
+            "example": "venda-123456"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmitirNfseDocumento"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Aceito para processamento assíncrono. Acompanhe por webhook ou GET /v1/notas/{id}.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accepted"
+                },
+                "example": {
+                  "id": "nf_0123456789abcdef0123456789abcdef",
+                  "tipo": "nfse",
+                  "status": "processando"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Requisição malformada (JSON inválido, Idempotency-Key ausente).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Empresa ou documento não encontrado nesta conta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency-Key já usada com um corpo diferente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Payload bem formado, mas inválido (veja error.field e error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite de requisições por minuto excedido (veja Retry-After).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "`FRANCHISE_EXCEEDED`: franquia mensal do plano gratuito esgotada (só em produção; renova no dia 1º). As notas ainda em processamento também contam, então o bloqueio vale no limite exato, mesmo num pico de envios.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Indisponibilidade temporária.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/notas/{id}": {
+      "get": {
+        "operationId": "consultarNota",
+        "tags": [
+          "Consulta"
+        ],
+        "summary": "Consultar status",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID do documento devolvido na emissão (ex.: nf_…).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Estado atual do documento.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Documento"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Empresa ou documento não encontrado nesta conta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite de requisições por minuto excedido (veja Retry-After).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/notas/{id}/xml": {
+      "get": {
+        "operationId": "baixarXml",
+        "tags": [
+          "Consulta"
+        ],
+        "summary": "Baixar o XML autorizado",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID do documento devolvido na emissão (ex.: nf_…).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "XML autorizado.",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Empresa ou documento não encontrado nesta conta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/notas/{id}/danfe": {
+      "get": {
+        "operationId": "baixarDanfe",
+        "tags": [
+          "Consulta"
+        ],
+        "summary": "Baixar o PDF (DANFE / DANFCE / DANFSE)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID do documento devolvido na emissão (ex.: nf_…).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tipo",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "termica",
+                "a4"
+              ],
+              "default": "termica"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PDF.",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Empresa ou documento não encontrado nesta conta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/notas/{id}/cancelamento": {
+      "post": {
+        "operationId": "cancelarNota",
+        "tags": [
+          "Cancelamento"
+        ],
+        "summary": "Cancelar documento autorizado",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "ID do documento devolvido na emissão (ex.: nf_…).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "justificativa"
+                ],
+                "properties": {
+                  "justificativa": {
+                    "type": "string",
+                    "minLength": 15,
+                    "example": "Erro de digitação no valor total da venda"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cancelado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "example": "cancelled"
+                    },
+                    "cancelado_em": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Empresa ou documento não encontrado nesta conta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Payload bem formado, mas inválido (veja error.field e error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/empresas": {
+      "get": {
+        "operationId": "listarEmpresas",
+        "tags": [
+          "Empresas"
+        ],
+        "summary": "Listar empresas da conta",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Empresas da conta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "empresas": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/EmpresaResposta"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/empresas/{cnpj}": {
+      "get": {
+        "operationId": "obterEmpresa",
+        "tags": [
+          "Empresas"
+        ],
+        "summary": "Consultar uma empresa",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Devolve os dados cadastrais, a validade dos certificados, se há CSC e logo, e a numeração atual.",
+        "parameters": [
+          {
+            "name": "cnpj",
+            "in": "path",
+            "required": true,
+            "description": "CNPJ da empresa, 14 dígitos, sem máscara.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{14}$",
+              "example": "11222333000181"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Empresa.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmpresaResposta"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Empresa ou recurso não encontrado nesta conta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "salvarEmpresa",
+        "tags": [
+          "Empresas"
+        ],
+        "summary": "Criar ou atualizar uma empresa",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Documento completo: cria a empresa (201) ou substitui os dados cadastrais (200). O CNPJ vem da URL e não muda. Respeita o limite de CNPJs do plano (403 `COMPANY_LIMIT_REACHED`); um CNPJ já cadastrado em outra conta responde 409 `CNPJ_ALREADY_REGISTERED`.",
+        "parameters": [
+          {
+            "name": "cnpj",
+            "in": "path",
+            "required": true,
+            "description": "CNPJ da empresa, 14 dígitos, sem máscara.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{14}$",
+              "example": "11222333000181"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empresa"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Empresa atualizada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmpresaResposta"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Empresa criada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmpresaResposta"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão para esta operação (ver `error.code`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CNPJ já cadastrado em outra conta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Payload bem formado, mas inválido (veja error.field e error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/empresas/{cnpj}/certificado": {
+      "put": {
+        "operationId": "enviarCertificado",
+        "tags": [
+          "Empresas"
+        ],
+        "summary": "Enviar o certificado A1",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Valida o .pfx e a senha e guarda o certificado cifrado. Idempotente: reenviar o mesmo arquivo com a mesma senha responde 200 `unchanged`. A chave privada não é devolvida em nenhuma rota.",
+        "parameters": [
+          {
+            "name": "cnpj",
+            "in": "path",
+            "required": true,
+            "description": "CNPJ da empresa, 14 dígitos, sem máscara.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{14}$",
+              "example": "11222333000181"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "arquivo_base64",
+                  "senha"
+                ],
+                "properties": {
+                  "ambiente": {
+                    "type": "string",
+                    "enum": [
+                      "live",
+                      "test"
+                    ],
+                    "description": "Padrão: o ambiente da chave. Uma chave de teste não grava dados de produção (403)."
+                  },
+                  "arquivo_base64": {
+                    "type": "string",
+                    "description": "Conteúdo do .pfx em base64 (até 512 KB)."
+                  },
+                  "senha": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Já existia exatamente este certificado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "example": "unchanged"
+                    },
+                    "ambiente": {
+                      "type": "string"
+                    },
+                    "vence_em": {
+                      "type": "string",
+                      "format": "date"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Certificado guardado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "example": "created"
+                    },
+                    "ambiente": {
+                      "type": "string"
+                    },
+                    "vence_em": {
+                      "type": "string",
+                      "format": "date"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão para esta operação (ver `error.code`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Empresa ou recurso não encontrado nesta conta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Payload bem formado, mas inválido (veja error.field e error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/empresas/{cnpj}/csc": {
+      "put": {
+        "operationId": "enviarCsc",
+        "tags": [
+          "Empresas"
+        ],
+        "summary": "Definir o CSC da NFC-e",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "O `id` é curto (ex.: `000001`); o código longo vai em `token`.",
+        "parameters": [
+          {
+            "name": "cnpj",
+            "in": "path",
+            "required": true,
+            "description": "CNPJ da empresa, 14 dígitos, sem máscara.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{14}$",
+              "example": "11222333000181"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "token"
+                ],
+                "properties": {
+                  "ambiente": {
+                    "type": "string",
+                    "enum": [
+                      "live",
+                      "test"
+                    ],
+                    "description": "Padrão: o ambiente da chave. Uma chave de teste não grava dados de produção (403)."
+                  },
+                  "id": {
+                    "type": "string",
+                    "maxLength": 10,
+                    "example": "000001"
+                  },
+                  "token": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "CSC gravado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "ambiente": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão para esta operação (ver `error.code`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Empresa ou recurso não encontrado nesta conta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Payload bem formado, mas inválido (veja error.field e error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/empresas/{cnpj}/logo": {
+      "put": {
+        "operationId": "enviarLogo",
+        "tags": [
+          "Empresas"
+        ],
+        "summary": "Enviar o logotipo",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Usado no DANFE/DANFCE. PNG ou JPEG, até 512 KB.",
+        "parameters": [
+          {
+            "name": "cnpj",
+            "in": "path",
+            "required": true,
+            "description": "CNPJ da empresa, 14 dígitos, sem máscara.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{14}$",
+              "example": "11222333000181"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "imagem_base64"
+                ],
+                "properties": {
+                  "imagem_base64": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Logo gravado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "example": "ok"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Empresa ou recurso não encontrado nesta conta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Payload bem formado, mas inválido (veja error.field e error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/empresas/{cnpj}/numeracao": {
+      "put": {
+        "operationId": "definirNumeracao",
+        "tags": [
+          "Empresas"
+        ],
+        "summary": "Semear a numeração (migração de outro sistema)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Informa o último número já usado. Só SOBE: a API nunca reduz o contador, porque reemitir um número usado gera a rejeição 539 (duplicidade) na SEFAZ. A resposta traz o valor efetivo.",
+        "parameters": [
+          {
+            "name": "cnpj",
+            "in": "path",
+            "required": true,
+            "description": "CNPJ da empresa, 14 dígitos, sem máscara.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{14}$",
+              "example": "11222333000181"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "modelo",
+                  "serie",
+                  "ultimo_numero"
+                ],
+                "properties": {
+                  "modelo": {
+                    "type": "integer",
+                    "enum": [
+                      55,
+                      65
+                    ]
+                  },
+                  "serie": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 999
+                  },
+                  "ambiente": {
+                    "type": "string",
+                    "enum": [
+                      "live",
+                      "test"
+                    ],
+                    "description": "Padrão: o ambiente da chave. Uma chave de teste não grava dados de produção (403)."
+                  },
+                  "ultimo_numero": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Numeração efetiva.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "modelo": {
+                      "type": "integer"
+                    },
+                    "serie": {
+                      "type": "integer"
+                    },
+                    "ambiente": {
+                      "type": "string"
+                    },
+                    "ultimo_numero": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão para esta operação (ver `error.code`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Empresa ou recurso não encontrado nesta conta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Payload bem formado, mas inválido (veja error.field e error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/notas": {
+      "get": {
+        "operationId": "listarNotas",
+        "tags": [
+          "Consulta"
+        ],
+        "summary": "Listar documentos",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Mais recentes primeiro. Sempre restrito à sua conta e ao ambiente da chave (live vê live, test vê test).",
+        "parameters": [
+          {
+            "name": "cnpj",
+            "in": "query",
+            "required": false,
+            "description": "Só deste CNPJ.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "required": false,
+            "description": "Só este documento.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "de",
+            "in": "query",
+            "required": false,
+            "description": "Criados a partir desta data (AAAA-MM-DD).",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "ate",
+            "in": "query",
+            "required": false,
+            "description": "Criados até esta data (AAAA-MM-DD).",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Filtra por status.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "processing",
+                "authorized",
+                "rejected",
+                "contingency",
+                "cancelled",
+                "error"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Trecho do número ou da chave de acesso.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limite",
+            "in": "query",
+            "required": false,
+            "description": "De 1 a 100 (padrão 50).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Documentos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "notas": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/NotaListada"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Payload bem formado, mas inválido (veja error.field e error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/empresas/{cnpj}/dfe/sincronizar": {
+      "post": {
+        "operationId": "dfeSincronizar",
+        "tags": [
+          "Notas recebidas (DF-e)"
+        ],
+        "summary": "Buscar notas recebidas na SEFAZ",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Consulta a distribuição de DF-e a partir do último NSU, grava resumos e XMLs completos e, por padrão, registra a ciência da operação quando só o resumo chega. A SEFAZ exige cerca de 1 hora entre consultas sem novidades: antes disso a resposta é `aguardando` (use `forcar` com cuidado: consultar cedo demais gera o erro 656, consumo indevido).",
+        "parameters": [
+          {
+            "name": "cnpj",
+            "in": "path",
+            "required": true,
+            "description": "CNPJ da empresa, 14 dígitos, sem máscara.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{14}$",
+              "example": "11222333000181"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "forcar": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "ciencia_automatica": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Resultado do lote.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok",
+                        "aguardando"
+                      ]
+                    },
+                    "ultimo_nsu": {
+                      "type": "string"
+                    },
+                    "max_nsu": {
+                      "type": "string"
+                    },
+                    "tem_mais": {
+                      "type": "boolean",
+                      "description": "Há mais lotes: chame de novo."
+                    },
+                    "documentos": {
+                      "type": "integer"
+                    },
+                    "resumos": {
+                      "type": "integer"
+                    },
+                    "completas": {
+                      "type": "integer"
+                    },
+                    "ciencias": {
+                      "type": "integer"
+                    },
+                    "fora_prazo": {
+                      "type": "integer"
+                    },
+                    "proxima_consulta_em": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão para esta operação (ver `error.code`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Empresa ou recurso não encontrado nesta conta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Payload bem formado, mas inválido (veja error.field e error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A SEFAZ pediu para aguardar (656, consumo indevido).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A SEFAZ/SVRS recusou ou ficou indisponível (veja error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/empresas/{cnpj}/dfe/consultar": {
+      "post": {
+        "operationId": "dfeConsultar",
+        "tags": [
+          "Notas recebidas (DF-e)"
+        ],
+        "summary": "Baixar uma nota pela chave",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Se o XML já estiver arquivado, responde sem acionar a SEFAZ. Se só houver resumo, registra a ciência e tenta baixar o XML completo. Passados 10 dias a SEFAZ não aceita mais a ciência (`fora_prazo`).",
+        "parameters": [
+          {
+            "name": "cnpj",
+            "in": "path",
+            "required": true,
+            "description": "CNPJ da empresa, 14 dígitos, sem máscara.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{14}$",
+              "example": "11222333000181"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "chave"
+                ],
+                "properties": {
+                  "chave": {
+                    "type": "string",
+                    "pattern": "^[0-9]{44}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Situação da nota.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "completa",
+                        "ciencia_registrada",
+                        "fora_prazo"
+                      ]
+                    },
+                    "mensagem": {
+                      "type": "string"
+                    },
+                    "origem": {
+                      "type": "string",
+                      "enum": [
+                        "arquivo",
+                        "sefaz"
+                      ]
+                    },
+                    "nota": {
+                      "$ref": "#/components/schemas/NotaRecebida"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão para esta operação (ver `error.code`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Empresa ou recurso não encontrado nesta conta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Payload bem formado, mas inválido (veja error.field e error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A SEFAZ/SVRS recusou ou ficou indisponível (veja error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/empresas/{cnpj}/dfe/cursor": {
+      "put": {
+        "operationId": "dfeSemearCursor",
+        "tags": [
+          "Notas recebidas (DF-e)"
+        ],
+        "summary": "Definir o NSU inicial",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Para quem vem de outro sistema: evita rebaixar todo o histórico. Só SOBE; nunca volta o cursor.",
+        "parameters": [
+          {
+            "name": "cnpj",
+            "in": "path",
+            "required": true,
+            "description": "CNPJ da empresa, 14 dígitos, sem máscara.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{14}$",
+              "example": "11222333000181"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ultimo_nsu"
+                ],
+                "properties": {
+                  "ultimo_nsu": {
+                    "type": "string",
+                    "description": "Até 15 dígitos."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cursor efetivo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ultimo_nsu": {
+                      "type": "string"
+                    },
+                    "max_nsu": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão para esta operação (ver `error.code`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Empresa ou recurso não encontrado nesta conta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Payload bem formado, mas inválido (veja error.field e error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/empresas/{cnpj}/dfe/notas": {
+      "get": {
+        "operationId": "dfeListar",
+        "tags": [
+          "Notas recebidas (DF-e)"
+        ],
+        "summary": "Listar notas recebidas",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Lê o que já foi sincronizado (não aciona a SEFAZ). Use `atualizado_desde` para uma sincronização incremental do seu lado.",
+        "parameters": [
+          {
+            "name": "cnpj",
+            "in": "path",
+            "required": true,
+            "description": "CNPJ da empresa, 14 dígitos, sem máscara.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{14}$",
+              "example": "11222333000181"
+            }
+          },
+          {
+            "name": "situacao",
+            "in": "query",
+            "required": false,
+            "description": "Filtra por situação.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "resumo",
+                "completa"
+              ]
+            }
+          },
+          {
+            "name": "de",
+            "in": "query",
+            "required": false,
+            "description": "Emitidas a partir de (AAAA-MM-DD).",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "ate",
+            "in": "query",
+            "required": false,
+            "description": "Emitidas até (AAAA-MM-DD).",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Trecho da chave, do nome ou do documento do emitente.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "atualizado_desde",
+            "in": "query",
+            "required": false,
+            "description": "Só o que mudou depois desta data e hora.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "limite",
+            "in": "query",
+            "required": false,
+            "description": "De 1 a 200 (padrão 50).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Notas recebidas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "notas": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/NotaRecebida"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão para esta operação (ver `error.code`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Empresa ou recurso não encontrado nesta conta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Payload bem formado, mas inválido (veja error.field e error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/dfe/{chave}": {
+      "get": {
+        "operationId": "dfeObter",
+        "tags": [
+          "Notas recebidas (DF-e)"
+        ],
+        "summary": "Consultar uma nota recebida",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "chave",
+            "in": "path",
+            "required": true,
+            "description": "Chave de acesso da NF-e, 44 dígitos.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{44}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Nota recebida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotaRecebida"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão para esta operação (ver `error.code`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nota não encontrada: sincronize ou consulte a chave primeiro.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Payload bem formado, mas inválido (veja error.field e error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/dfe/{chave}/xml": {
+      "get": {
+        "operationId": "dfeXml",
+        "tags": [
+          "Notas recebidas (DF-e)"
+        ],
+        "summary": "Baixar o XML da nota recebida",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Só existe quando a situação é `completa` e o destinatário é o CNPJ da empresa.",
+        "parameters": [
+          {
+            "name": "chave",
+            "in": "path",
+            "required": true,
+            "description": "Chave de acesso da NF-e, 44 dígitos.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{44}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "XML da NF-e.",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão para esta operação (ver `error.code`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nota ou XML não encontrados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/dfe/{chave}/manifestacao": {
+      "post": {
+        "operationId": "dfeManifestar",
+        "tags": [
+          "Notas recebidas (DF-e)"
+        ],
+        "summary": "Manifestar o destinatário",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Registra o evento na SEFAZ: ciência, confirmação da operação, desconhecimento ou operação não realizada (esta exige `justificativa` de 15 a 255 caracteres).",
+        "parameters": [
+          {
+            "name": "chave",
+            "in": "path",
+            "required": true,
+            "description": "Chave de acesso da NF-e, 44 dígitos.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{44}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "tipo"
+                ],
+                "properties": {
+                  "tipo": {
+                    "type": "string",
+                    "enum": [
+                      "ciencia",
+                      "confirmacao",
+                      "desconhecimento",
+                      "nao_realizada"
+                    ]
+                  },
+                  "justificativa": {
+                    "type": "string",
+                    "minLength": 15,
+                    "maxLength": 255
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Evento registrado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão para esta operação (ver `error.code`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nota não encontrada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Payload bem formado, mas inválido (veja error.field e error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A SEFAZ/SVRS recusou ou ficou indisponível (veja error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/gtin/{gtin}": {
+      "get": {
+        "operationId": "consultarGtin",
+        "tags": [
+          "Consultas fiscais"
+        ],
+        "summary": "Consultar NCM e CEST por código de barras",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Consulta o cadastro centralizado de GTIN (CCG) da SVRS com o certificado A1 de produção da conta. O resultado fica em cache (30 dias quando encontrado, 7 quando não).",
+        "parameters": [
+          {
+            "name": "gtin",
+            "in": "path",
+            "required": true,
+            "description": "GTIN/EAN de 8 a 14 dígitos.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{8,14}$"
+            }
+          },
+          {
+            "name": "cnpj",
+            "in": "query",
+            "required": false,
+            "description": "Usar o certificado desta empresa (padrão: o da conta que vence por último).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resultado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "encontrado": {
+                      "type": "boolean"
+                    },
+                    "ncm": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "cest": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "origem": {
+                      "type": "string",
+                      "enum": [
+                        "cache",
+                        "svrs"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão para esta operação (ver `error.code`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Empresa ou recurso não encontrado nesta conta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Payload bem formado, mas inválido (veja error.field e error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A SEFAZ/SVRS recusou ou ficou indisponível (veja error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/fiscal/classificacao-tributaria": {
+      "get": {
+        "operationId": "classificacaoTributaria",
+        "tags": [
+          "Consultas fiscais"
+        ],
+        "summary": "Tabela de classificação tributária (cClassTrib)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Tabela oficial da SVRS de CST + cClassTrib (IBS/CBS), em cache por 24 horas. `atualizar=true` força nova consulta, no máximo uma por hora; se a SVRS estiver fora do ar, devolve o último cache.",
+        "parameters": [
+          {
+            "name": "cnpj",
+            "in": "query",
+            "required": false,
+            "description": "Usar o certificado desta empresa.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "atualizar",
+            "in": "query",
+            "required": false,
+            "description": "Forçar nova consulta.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tabela.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "origem": {
+                      "type": "string"
+                    },
+                    "atualizado_em": {
+                      "type": "string"
+                    },
+                    "dados": {}
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API Key ausente ou inválida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sem permissão para esta operação (ver `error.code`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Empresa ou recurso não encontrado nesta conta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Payload bem formado, mas inválido (veja error.field e error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A SEFAZ/SVRS recusou ou ficou indisponível (veja error.code).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/cte": {
+      "post": {
+        "operationId": "emitirCte",
+        "tags": [
+          "Emissão"
+        ],
+        "summary": "Emitir CT-e (modelo 57) — beta",
+        "description": "Conhecimento de Transporte Eletrônico, para operações de frete de mercadoria. ⚠️ Em beta: a emissão em sandbox (sem certificado) já funciona de ponta a ponta; a emissão real em produção está sendo liberada por empresa, conforme credenciamento dela na SEFAZ — fale com o suporte em https://api.sysvelox.com/conta/suporte.php.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chave única por operação. Repetir a mesma chave com o mesmo corpo devolve a operação original, sem duplicar a emissão. Mesma chave com corpo diferente retorna 409.",
+            "schema": {
+              "type": "string",
+              "maxLength": 190
+            },
+            "example": "frete-123456"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "company_id",
+                  "nat_op",
+                  "tomador_papel",
+                  "uf_ini",
+                  "uf_fim",
+                  "remetente",
+                  "destinatario",
+                  "carga",
+                  "prestacao_servico",
+                  "icms"
+                ],
+                "properties": {
+                  "company_id": {
+                    "type": "string"
+                  },
+                  "nat_op": {
+                    "type": "string",
+                    "example": "Prestação de serviço de transporte"
+                  },
+                  "tomador_papel": {
+                    "type": "integer",
+                    "enum": [
+                      0,
+                      1,
+                      2,
+                      3
+                    ],
+                    "description": "0=remetente, 1=destinatário, 2=expedidor, 3=recebedor"
+                  },
+                  "uf_ini": {
+                    "type": "string"
+                  },
+                  "uf_fim": {
+                    "type": "string"
+                  },
+                  "remetente": {
+                    "$ref": "#/components/schemas/CtePessoa"
+                  },
+                  "destinatario": {
+                    "$ref": "#/components/schemas/CtePessoa"
+                  },
+                  "carga": {
+                    "type": "object",
+                    "required": [
+                      "valor_cents",
+                      "produto_predominante",
+                      "peso_kg"
+                    ],
+                    "properties": {
+                      "valor_cents": {
+                        "type": "integer"
+                      },
+                      "produto_predominante": {
+                        "type": "string"
+                      },
+                      "peso_kg": {
+                        "type": "number"
+                      }
+                    }
+                  },
+                  "documentos_originarios": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "description": "Chave de acesso de 44 dígitos (NF-e/CT-e já autorizado)"
+                    }
+                  },
+                  "prestacao_servico": {
+                    "type": "object",
+                    "required": [
+                      "valor_total_cents"
+                    ],
+                    "properties": {
+                      "valor_total_cents": {
+                        "type": "integer"
+                      },
+                      "valor_receber_cents": {
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  "icms": {
+                    "type": "object",
+                    "required": [
+                      "cst"
+                    ],
+                    "properties": {
+                      "cst": {
+                        "type": "string",
+                        "enum": [
+                          "00",
+                          "20",
+                          "40",
+                          "41",
+                          "45",
+                          "60",
+                          "90"
+                        ]
+                      },
+                      "base_calculo_cents": {
+                        "type": "integer"
+                      },
+                      "aliquota": {
+                        "type": "number"
+                      },
+                      "valor_cents": {
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  "observacoes": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Aceito para processamento assíncrono. Acompanhe por GET /v1/notas/{id}.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "tipo": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "example": "processando"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/cte-os": {
+      "post": {
+        "operationId": "emitirCteOs",
+        "tags": [
+          "Emissão"
+        ],
+        "summary": "Emitir CT-e OS (modelo 67) — beta",
+        "description": "Conhecimento de Transporte Eletrônico para Outros Serviços (hoje, transporte de pessoas). ⚠️ Em beta: a emissão em sandbox (sem certificado) já funciona de ponta a ponta; a emissão real em produção está sendo liberada por empresa, conforme credenciamento dela na SEFAZ — fale com o suporte em https://api.sysvelox.com/conta/suporte.php.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chave única por operação. Repetir a mesma chave com o mesmo corpo devolve a operação original, sem duplicar a emissão. Mesma chave com corpo diferente retorna 409.",
+            "schema": {
+              "type": "string",
+              "maxLength": 190
+            },
+            "example": "frete-123456"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "company_id",
+                  "nat_op",
+                  "tp_serv",
+                  "uf_ini",
+                  "municipio_ini",
+                  "uf_fim",
+                  "municipio_fim",
+                  "tomador",
+                  "desc_servico",
+                  "nro_registro_estadual",
+                  "prestacao_servico",
+                  "icms"
+                ],
+                "properties": {
+                  "company_id": {
+                    "type": "string"
+                  },
+                  "nat_op": {
+                    "type": "string"
+                  },
+                  "tp_serv": {
+                    "type": "string",
+                    "enum": [
+                      "6"
+                    ],
+                    "description": "6=transporte de pessoas (único suportado por enquanto)"
+                  },
+                  "ind_ie_toma": {
+                    "type": "string",
+                    "enum": [
+                      "1",
+                      "2",
+                      "9"
+                    ],
+                    "description": "1=contribuinte ICMS, 2=isento, 9=não contribuinte"
+                  },
+                  "uf_ini": {
+                    "type": "string"
+                  },
+                  "municipio_ini": {
+                    "$ref": "#/components/schemas/MunicipioCodigoNome"
+                  },
+                  "uf_fim": {
+                    "type": "string"
+                  },
+                  "municipio_fim": {
+                    "$ref": "#/components/schemas/MunicipioCodigoNome"
+                  },
+                  "tomador": {
+                    "$ref": "#/components/schemas/CtePessoa"
+                  },
+                  "desc_servico": {
+                    "type": "string",
+                    "maxLength": 30
+                  },
+                  "q_carga": {
+                    "type": "number"
+                  },
+                  "nro_registro_estadual": {
+                    "type": "string",
+                    "description": "25 dígitos; preenchido com zeros à esquerda se vier mais curto."
+                  },
+                  "tp_fretamento": {
+                    "type": "string",
+                    "enum": [
+                      "1",
+                      "2"
+                    ],
+                    "description": "1=eventual (exige dh_viagem), 2=contínuo (padrão)"
+                  },
+                  "dh_viagem": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "prestacao_servico": {
+                    "type": "object",
+                    "required": [
+                      "valor_total_cents"
+                    ],
+                    "properties": {
+                      "valor_total_cents": {
+                        "type": "integer"
+                      },
+                      "valor_receber_cents": {
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  "icms": {
+                    "type": "object",
+                    "required": [
+                      "cst"
+                    ],
+                    "properties": {
+                      "cst": {
+                        "type": "string",
+                        "enum": [
+                          "00",
+                          "20",
+                          "40",
+                          "41",
+                          "45",
+                          "60",
+                          "90"
+                        ]
+                      },
+                      "base_calculo_cents": {
+                        "type": "integer"
+                      },
+                      "aliquota": {
+                        "type": "number"
+                      },
+                      "valor_cents": {
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  "observacoes": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Aceito para processamento assíncrono. Acompanhe por GET /v1/notas/{id}.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "tipo": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "example": "processando"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/mdfe": {
+      "post": {
+        "operationId": "emitirMdfe",
+        "tags": [
+          "Emissão"
+        ],
+        "summary": "Emitir MDF-e (modelo 58) — beta",
+        "description": "Manifesto Eletrônico de Documentos Fiscais, agrupando NF-e/CT-e de uma mesma viagem. ⚠️ Em beta: a emissão em sandbox (sem certificado) já funciona de ponta a ponta; a emissão real em produção está sendo liberada por empresa, conforme credenciamento dela na SEFAZ — fale com o suporte em https://api.sysvelox.com/conta/suporte.php.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chave única por operação. Repetir a mesma chave com o mesmo corpo devolve a operação original, sem duplicar a emissão. Mesma chave com corpo diferente retorna 409.",
+            "schema": {
+              "type": "string",
+              "maxLength": 190
+            },
+            "example": "frete-123456"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "company_id",
+                  "uf_ini",
+                  "uf_fim",
+                  "municipios_carregamento",
+                  "veiculo",
+                  "condutores",
+                  "documentos_vinculados",
+                  "carga"
+                ],
+                "properties": {
+                  "company_id": {
+                    "type": "string"
+                  },
+                  "uf_ini": {
+                    "type": "string"
+                  },
+                  "uf_fim": {
+                    "type": "string"
+                  },
+                  "municipios_carregamento": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/MunicipioCodigoNome"
+                    }
+                  },
+                  "uf_percurso": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "veiculo": {
+                    "type": "object",
+                    "required": [
+                      "placa",
+                      "tara_kg",
+                      "tp_rod",
+                      "tp_car"
+                    ],
+                    "properties": {
+                      "placa": {
+                        "type": "string",
+                        "description": "7 caracteres alfanuméricos"
+                      },
+                      "tara_kg": {
+                        "type": "integer"
+                      },
+                      "rntrc": {
+                        "type": "string",
+                        "description": "8 dígitos; se informado, veiculo.ciot passa a ser obrigatório."
+                      },
+                      "ciot": {
+                        "type": "string",
+                        "description": "12 dígitos; obrigatório quando veiculo.rntrc é informado."
+                      },
+                      "tp_rod": {
+                        "type": "string",
+                        "enum": [
+                          "01",
+                          "02",
+                          "03",
+                          "04",
+                          "05",
+                          "06"
+                        ]
+                      },
+                      "tp_car": {
+                        "type": "string",
+                        "enum": [
+                          "00",
+                          "01",
+                          "02",
+                          "03",
+                          "04"
+                        ]
+                      }
+                    }
+                  },
+                  "condutores": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "nome",
+                        "cpf"
+                      ],
+                      "properties": {
+                        "nome": {
+                          "type": "string"
+                        },
+                        "cpf": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "documentos_vinculados": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "tipo",
+                        "chave",
+                        "codigo_municipio_descarga",
+                        "municipio_descarga_nome"
+                      ],
+                      "properties": {
+                        "tipo": {
+                          "type": "string",
+                          "enum": [
+                            "nfe",
+                            "cte"
+                          ]
+                        },
+                        "chave": {
+                          "type": "string",
+                          "description": "Chave de acesso de 44 dígitos, já autorizada pela SEFAZ."
+                        },
+                        "codigo_municipio_descarga": {
+                          "type": "string"
+                        },
+                        "municipio_descarga_nome": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "produto_predominante": {
+                    "type": "string",
+                    "maxLength": 60
+                  },
+                  "carga": {
+                    "type": "object",
+                    "required": [
+                      "valor_cents",
+                      "peso"
+                    ],
+                    "properties": {
+                      "valor_cents": {
+                        "type": "integer"
+                      },
+                      "unidade_medida": {
+                        "type": "string",
+                        "enum": [
+                          "01",
+                          "02"
+                        ],
+                        "description": "01=KG, 02=toneladas"
+                      },
+                      "peso": {
+                        "type": "number"
+                      }
+                    }
+                  },
+                  "seguro": {
+                    "type": "object",
+                    "description": "Obrigatório quando o emitente presta serviço de transporte no modal rodoviário.",
+                    "properties": {
+                      "resp_seg": {
+                        "type": "string",
+                        "enum": [
+                          "1",
+                          "2"
+                        ]
+                      },
+                      "seguradora_nome": {
+                        "type": "string"
+                      },
+                      "seguradora_cnpj": {
+                        "type": "string"
+                      },
+                      "numero_apolice": {
+                        "type": "string"
+                      },
+                      "numero_averbacao": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "observacoes": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Aceito para processamento assíncrono. Acompanhe por GET /v1/notas/{id}.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "tipo": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "example": "processando"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/mdfe/{id}/encerramento": {
+      "post": {
+        "operationId": "encerrarMdfe",
+        "tags": [
+          "Emissão"
+        ],
+        "summary": "Encerrar a viagem de um MDF-e — beta",
+        "description": "Encerra um MDF-e autorizado, informando onde e quando a viagem terminou. Depois do encerramento, o MDF-e não pode mais ser cancelado. ⚠️ Em beta: a emissão em sandbox (sem certificado) já funciona de ponta a ponta; a emissão real em produção está sendo liberada por empresa, conforme credenciamento dela na SEFAZ — fale com o suporte em https://api.sysvelox.com/conta/suporte.php.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "uf_encerramento",
+                  "codigo_municipio_encerramento"
+                ],
+                "properties": {
+                  "uf_encerramento": {
+                    "type": "string"
+                  },
+                  "codigo_municipio_encerramento": {
+                    "type": "string",
+                    "description": "7 dígitos (IBGE)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "MDF-e encerrado."
+          }
+        }
+      }
+    }
+  },
+  "webhooks": {
+    "documentoAtualizado": {
+      "post": {
+        "summary": "Evento de documento (nfce|nfe).authorized | .rejected | .cancelled",
+        "description": "Cadastre o endpoint em Minha conta → Webhooks. Cada entrega traz `X-ApiNotas-Signature: t=<unix>,v1=<hmac>` e `X-ApiNotas-Event`. A assinatura é HMAC-SHA256 de `\"{t}.{corpo}\"` com o secret `whsec_…`; confira também se `t` está dentro de ~5 minutos. Resposta fora de 2xx = nova tentativa (30s, 1m, 2m, 4m, 8m, 16m, 32m; até 8 tentativas). NFS-e: use `GET /v1/notas/{id}`.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEvento"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Entrega confirmada."
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "`Authorization: Bearer sk_test_…` ou `sk_live_…`."
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "example": "INVALID_NCM"
+              },
+              "message": {
+                "type": "string"
+              },
+              "field": {
+                "type": "string",
+                "example": "items.0.ncm"
+              }
+            }
+          }
+        }
+      },
+      "Accepted": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "nfce",
+              "nfe",
+              "nfse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "example": "processando"
+          }
+        }
+      },
+      "Documento": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "nfce",
+              "nfe",
+              "nfse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "processando",
+              "processing",
+              "authorized",
+              "contingencia",
+              "rejected",
+              "error",
+              "cancelled"
+            ],
+            "description": "`rejected` é definitivo: rejeição da SEFAZ/prefeitura ou falha definitiva de cadastro (`NO_CERTIFICATE`, `CERTIFICATE_EXPIRED`, `XML_BUILD_ERROR`). `error` é transitório/incerto: com `rejeicao.codigo` = `TRANSMISSION_ERROR` a API tenta de novo sozinha; continue consultando.  = documento emitido em contingência automatica (NF-e: EPEC; NFC-e: offline), aguardando autorização definitiva da SEFAZ de origem — ver campo contingencia."
+          },
+          "numero": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "serie": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "chave_acesso": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "protocolo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "simulado": {
+            "type": "boolean",
+            "description": "true quando emitido no sandbox (sem SEFAZ, sem valor fiscal)."
+          },
+          "contingencia": {
+            "type": "object",
+            "nullable": true,
+            "description": "Presente quando o documento passou por contingência automatica (NF-e: EPEC; NFC-e: offline/tpEmis=9) — mesmo depois de authorized, fica registrado pra transparência.",
+            "properties": {
+              "tipo": {
+                "type": "string",
+                "enum": [
+                  "EPEC",
+                  "OFFLINE"
+                ]
+              },
+              "protocolo_resumo": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Protocolo do resumo EPEC aceito pelo Ambiente Nacional — só existe pra NF-e (tipo=EPEC); NFC-e (tipo=OFFLINE) nao tem etapa de resumo, fica null."
+              },
+              "aguardando_autorizacao_definitiva": {
+                "type": "boolean"
+              }
+            }
+          },
+          "danfe_url": {
+            "type": "string",
+            "description": "Disponível a partir de authorized ou contingencia (EPEC já permite imprimir/circular). Exige Authorization."
+          },
+          "danfe_url_a4": {
+            "type": "string"
+          },
+          "rejeicao": {
+            "type": "object",
+            "properties": {
+              "codigo": {
+                "type": "string"
+              },
+              "motivo": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "EmitirNfDocumento": {
+        "type": "object",
+        "required": [
+          "company_id",
+          "items"
+        ],
+        "properties": {
+          "company_id": {
+            "type": "string",
+            "description": "ID da empresa (CNPJ) cadastrada na sua conta, em Minha conta → Empresas.",
+            "example": "123e4567-e89b-12d3-a456-426614174000"
+          },
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            }
+          },
+          "payment_method": {
+            "type": "string",
+            "default": "dinheiro",
+            "enum": [
+              "dinheiro",
+              "cheque",
+              "cartao_credito",
+              "cartao_debito",
+              "credito_loja",
+              "vale_alimentacao",
+              "vale_refeicao",
+              "vale_presente",
+              "vale_combustivel",
+              "boleto",
+              "deposito_bancario",
+              "pix",
+              "transferencia",
+              "sem_pagamento",
+              "outros"
+            ]
+          },
+          "payments": {
+            "type": "array",
+            "description": "Pagamento dividido. Substitui payment_method.",
+            "items": {
+              "type": "object",
+              "required": [
+                "method",
+                "amount_cents"
+              ],
+              "properties": {
+                "method": {
+                  "type": "string",
+                  "default": "dinheiro",
+                  "enum": [
+                    "dinheiro",
+                    "cheque",
+                    "cartao_credito",
+                    "cartao_debito",
+                    "credito_loja",
+                    "vale_alimentacao",
+                    "vale_refeicao",
+                    "vale_presente",
+                    "vale_combustivel",
+                    "boleto",
+                    "deposito_bancario",
+                    "pix",
+                    "transferencia",
+                    "sem_pagamento",
+                    "outros"
+                  ]
+                },
+                "amount_cents": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "change_cents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Troco (pagamento em dinheiro)."
+          },
+          "destinatario": {
+            "type": "object",
+            "description": "Opcional na NFC-e (consumidor não identificado). documento = CPF (11) ou CNPJ (14), só números.",
+            "required": [
+              "documento"
+            ],
+            "properties": {
+              "documento": {
+                "type": "string"
+              },
+              "nome": {
+                "type": "string"
+              },
+              "inscricao_estadual": {
+                "type": "string"
+              },
+              "endereco": {
+                "$ref": "#/components/schemas/Endereco"
+              }
+            }
+          },
+          "entrega": {
+            "type": "object",
+            "description": "Endereço de entrega diferente do destinatário (venda à ordem etc.) — grupo entrega."
+          },
+          "discount_cents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Desconto global, rateado entre os itens."
+          },
+          "freight_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "insurance_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "other_expenses_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "modalidade_frete": {
+            "type": "integer"
+          },
+          "transportadora": {
+            "type": "object"
+          },
+          "veiculo_transporte": {
+            "type": "object"
+          },
+          "volumes": {
+            "type": "object"
+          },
+          "duplicatas": {
+            "type": "array",
+            "description": "Parcelas da venda a prazo (grupo cobr/dup) — só NF-e. Cada item: numero, vencimento (AAAA-MM-DD), valor_cents.",
+            "items": {
+              "type": "object"
+            }
+          },
+          "fatura": {
+            "type": "object",
+            "description": "Opcional — se omitido com duplicatas presente, é derivado automaticamente da soma das parcelas."
+          },
+          "informacoes_complementares": {
+            "type": "string",
+            "maxLength": 5000,
+            "description": "Observações livres do contribuinte (infCpl) — pedido, instruções etc. NF-e e NFC-e."
+          },
+          "informacoes_fisco": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "Informações de interesse do Fisco (infAdFisco) — raramente necessário."
+          },
+          "retirada": {
+            "type": "object",
+            "description": "Endereço de retirada diferente do emitente (grupo retirada)."
+          },
+          "autorizados_download_xml": {
+            "type": "array",
+            "description": "CPF/CNPJ autorizados a baixar o XML pela SEFAZ (até 10).",
+            "items": {
+              "type": "string"
+            }
+          },
+          "intermediador": {
+            "type": "object",
+            "description": "Venda através de marketplace/plataforma — {cnpj, identificador_cadastro}. Liga indIntermed=1."
+          },
+          "documento_referenciado": {
+            "type": "string",
+            "description": "Chave de acesso (44 dígitos) da nota original. Obrigatório quando finalidade=4."
+          },
+          "documentos_referenciados": {
+            "type": "array",
+            "description": "Lista de chaves de acesso (44 dígitos) — aditivo a documento_referenciado.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "finalidade": {
+            "type": "integer",
+            "enum": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "default": 1,
+            "description": "1 normal, 2 complementar, 3 ajuste, 4 devolução."
+          },
+          "nat_op": {
+            "type": "string"
+          },
+          "ind_final": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "default": 1
+          },
+          "ind_pres": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9,
+            "default": 1
+          }
+        }
+      },
+      "EmitirNfseDocumento": {
+        "type": "object",
+        "required": [
+          "company_id",
+          "tomador",
+          "servico"
+        ],
+        "properties": {
+          "company_id": {
+            "type": "string",
+            "description": "ID da empresa (CNPJ) cadastrada na sua conta, em Minha conta → Empresas.",
+            "example": "123e4567-e89b-12d3-a456-426614174000"
+          },
+          "competencia": {
+            "type": "string",
+            "format": "date",
+            "description": "Período em que o serviço foi prestado (não a data de hoje). Padrão: hoje."
+          },
+          "tomador": {
+            "type": "object",
+            "required": [
+              "documento",
+              "nome"
+            ],
+            "properties": {
+              "documento": {
+                "type": "string"
+              },
+              "nome": {
+                "type": "string"
+              },
+              "email": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "endereco": {
+                "$ref": "#/components/schemas/Endereco"
+              }
+            }
+          },
+          "servico": {
+            "type": "object",
+            "required": [
+              "codigo_tributacao_nacional",
+              "descricao",
+              "valor_cents"
+            ],
+            "properties": {
+              "codigo_tributacao_nacional": {
+                "type": "string",
+                "description": "6 dígitos (LC 116: item+subitem+desdobro). Precisa estar registrado para o CNPJ na prefeitura.",
+                "example": "140201"
+              },
+              "codigo_tributacao_municipal": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "codigo_nbs": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "9 dígitos."
+              },
+              "descricao": {
+                "type": "string"
+              },
+              "valor_cents": {
+                "type": "integer"
+              },
+              "iss_retido": {
+                "type": "boolean"
+              },
+              "aliquota_iss": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "example": 2.01
+              },
+              "c_ind_op": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "6 dígitos (IBS/CBS)."
+              },
+              "cst_ibs_cbs": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "3 dígitos."
+              },
+              "cclass_trib": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "6 dígitos; validado contra a tabela oficial."
+              },
+              "ind_final": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "Item": {
+        "type": "object",
+        "required": [
+          "description",
+          "ncm",
+          "cfop",
+          "unit",
+          "quantity",
+          "unit_price_cents",
+          "cst_pis",
+          "cst_cofins"
+        ],
+        "description": "Informe csosn (Simples Nacional) OU cst_icms (regime normal), nunca os dois.",
+        "properties": {
+          "description": {
+            "type": "string",
+            "example": "Pão francês"
+          },
+          "ncm": {
+            "type": "string",
+            "pattern": "^\\d{8}$",
+            "example": "19059090"
+          },
+          "cest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^\\d{7}$"
+          },
+          "cfop": {
+            "type": "string",
+            "pattern": "^[1-7]\\d{3}$",
+            "example": "5102"
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 6,
+            "example": "KG"
+          },
+          "quantity": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "example": 2
+          },
+          "unit_price_cents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Preço unitário em centavos. Para 2027 (NT 2026.008), envie o preço LÍQUIDO, sem IBS/CBS.",
+            "example": 1290
+          },
+          "discount_cents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "origem_mercadoria": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8,
+            "default": 0
+          },
+          "csosn": {
+            "type": "string",
+            "pattern": "^\\d{3}$",
+            "example": "102"
+          },
+          "cst_icms": {
+            "type": "string",
+            "pattern": "^\\d{2,3}$"
+          },
+          "icms": {
+            "$ref": "#/components/schemas/ValorAliquota"
+          },
+          "cst_pis": {
+            "type": "string",
+            "pattern": "^\\d{2}$",
+            "example": "07"
+          },
+          "pis": {
+            "$ref": "#/components/schemas/ValorAliquota"
+          },
+          "cst_cofins": {
+            "type": "string",
+            "pattern": "^\\d{2}$",
+            "example": "07"
+          },
+          "cofins": {
+            "$ref": "#/components/schemas/ValorAliquota"
+          },
+          "ipi": {
+            "type": "object",
+            "properties": {
+              "cst": {
+                "type": "string"
+              },
+              "enquadramento": {
+                "type": "string"
+              },
+              "base_cents": {
+                "type": "integer"
+              },
+              "aliquota": {
+                "type": "number"
+              },
+              "valor_cents": {
+                "type": "integer"
+              }
+            }
+          },
+          "ipi_devol": {
+            "type": "object",
+            "properties": {
+              "valor_cents": {
+                "type": "integer"
+              },
+              "percentual_devolvido": {
+                "type": "number"
+              }
+            }
+          },
+          "cst_ibs_cbs": {
+            "type": "string",
+            "pattern": "^\\d{3}$",
+            "example": "000"
+          },
+          "cclass_trib": {
+            "type": "string",
+            "pattern": "^\\d{6}$",
+            "example": "000001",
+            "description": "Validado contra a tabela oficial (IT 2025.002 v1.70): código inexistente, de outro CST, inaplicável ao documento ou fora de vigência é recusado com INVALID_FIELD."
+          },
+          "ibs_cbs": {
+            "type": "object",
+            "description": "Valores já calculados por você; a API não calcula alíquotas. Os três campos (cst_ibs_cbs, cclass_trib, ibs_cbs) vão juntos.",
+            "required": [
+              "base_cents",
+              "ibs_uf_valor_cents",
+              "ibs_mun_valor_cents",
+              "ibs_valor_cents",
+              "cbs_valor_cents"
+            ],
+            "properties": {
+              "base_cents": {
+                "type": "integer"
+              },
+              "ibs_uf_aliquota": {
+                "type": "number"
+              },
+              "ibs_uf_valor_cents": {
+                "type": "integer"
+              },
+              "ibs_mun_aliquota": {
+                "type": "number"
+              },
+              "ibs_mun_valor_cents": {
+                "type": "integer"
+              },
+              "ibs_valor_cents": {
+                "type": "integer"
+              },
+              "cbs_aliquota": {
+                "type": "number"
+              },
+              "cbs_valor_cents": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      "Endereco": {
+        "type": "object",
+        "properties": {
+          "logradouro": {
+            "type": "string"
+          },
+          "numero": {
+            "type": "string"
+          },
+          "complemento": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bairro": {
+            "type": "string"
+          },
+          "codigo_municipio": {
+            "type": "string",
+            "description": "Código IBGE de 7 dígitos.",
+            "example": "2104404"
+          },
+          "municipio_nome": {
+            "type": "string"
+          },
+          "uf": {
+            "type": "string",
+            "example": "MA"
+          },
+          "cep": {
+            "type": "string",
+            "example": "65775000"
+          }
+        }
+      },
+      "ValorAliquota": {
+        "type": "object",
+        "description": "Valores reais do tributo (regime normal).",
+        "properties": {
+          "base_cents": {
+            "type": "integer"
+          },
+          "aliquota": {
+            "type": "number"
+          },
+          "valor_cents": {
+            "type": "integer"
+          }
+        }
+      },
+      "WebhookEvento": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "string",
+            "example": "nfce.authorized"
+          },
+          "document_id": {
+            "type": "string"
+          },
+          "company_id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "series": {
+            "type": "integer"
+          },
+          "access_key": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "authorized_at": {
+            "type": "string"
+          },
+          "danfe_url": {
+            "type": "string"
+          },
+          "reject_code": {
+            "type": "string"
+          },
+          "reject_reason": {
+            "type": "string"
+          }
+        }
+      },
+      "Empresa": {
+        "type": "object",
+        "required": [
+          "razao_social",
+          "crt",
+          "uf",
+          "ibge_codigo_municipio",
+          "logradouro",
+          "numero",
+          "bairro",
+          "municipio_nome",
+          "cep"
+        ],
+        "properties": {
+          "razao_social": {
+            "type": "string",
+            "maxLength": 150
+          },
+          "nome_fantasia": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 150
+          },
+          "inscricao_estadual": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 20
+          },
+          "inscricao_municipal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 20
+          },
+          "crt": {
+            "type": "integer",
+            "enum": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "description": "1 Simples Nacional (ME/EPP), 2 Simples Nacional (excesso de sublimite), 3 Regime Normal, 4 MEI (Microempreendedor Individual)."
+          },
+          "uf": {
+            "type": "string",
+            "example": "SP"
+          },
+          "ibge_codigo_municipio": {
+            "type": "string",
+            "description": "7 dígitos.",
+            "example": "3550308"
+          },
+          "logradouro": {
+            "type": "string"
+          },
+          "numero": {
+            "type": "string"
+          },
+          "complemento": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bairro": {
+            "type": "string"
+          },
+          "municipio_nome": {
+            "type": "string"
+          },
+          "cep": {
+            "type": "string",
+            "description": "8 dígitos."
+          },
+          "serie_nfe": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 999,
+            "description": "Opcional. Série padrão da NF-e."
+          },
+          "serie_nfce": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 999,
+            "description": "Opcional. Série padrão da NFC-e."
+          },
+          "serie_nfse": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 999,
+            "description": "Opcional. Série padrão da NFS-e."
+          }
+        }
+      },
+      "EmpresaResposta": {
+        "type": "object",
+        "description": "Dados cadastrais da empresa. Na consulta individual (`GET /v1/empresas/{cnpj}`) vêm também `certificados`, `csc`, `logo` e `numeracao`; a senha do certificado e o token do CSC nunca são devolvidos.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "ID da empresa (use como `company_id` ao emitir)."
+          },
+          "cnpj": {
+            "type": "string"
+          },
+          "razao_social": {
+            "type": "string"
+          },
+          "crt": {
+            "type": "integer"
+          },
+          "uf": {
+            "type": "string"
+          },
+          "serie_nfe": {
+            "type": "integer"
+          },
+          "serie_nfce": {
+            "type": "integer"
+          },
+          "serie_nfse": {
+            "type": "integer"
+          },
+          "certificados": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ambiente": {
+                  "type": "string",
+                  "enum": [
+                    "live",
+                    "test"
+                  ]
+                },
+                "vence_em": {
+                  "type": "string",
+                  "format": "date"
+                }
+              }
+            }
+          },
+          "csc": {
+            "type": "object",
+            "properties": {
+              "producao": {
+                "type": "boolean"
+              },
+              "homologacao": {
+                "type": "boolean"
+              }
+            }
+          },
+          "logo": {
+            "type": "boolean"
+          },
+          "numeracao": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "modelo": {
+                  "type": "integer",
+                  "enum": [
+                    55,
+                    65
+                  ]
+                },
+                "serie": {
+                  "type": "integer"
+                },
+                "ambiente": {
+                  "type": "string"
+                },
+                "ultimo_numero": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      },
+      "NotaListada": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "cnpj": {
+            "type": "string"
+          },
+          "tipo": {
+            "type": "string",
+            "description": "nfe, nfce ou nfse."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "processando",
+              "processing",
+              "authorized",
+              "rejected",
+              "contingency",
+              "cancelled",
+              "error"
+            ]
+          },
+          "numero": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "serie": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "chave_acesso": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "valor_total_centavos": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "destinatario_nome": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "criado_em": {
+            "type": "string"
+          },
+          "rejeicao": {
+            "type": "object",
+            "description": "Só quando rejeitada ou com erro.",
+            "properties": {
+              "codigo": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "motivo": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "NotaRecebida": {
+        "type": "object",
+        "properties": {
+          "chave": {
+            "type": "string"
+          },
+          "situacao": {
+            "type": "string",
+            "enum": [
+              "resumo",
+              "completa"
+            ],
+            "description": "`resumo` = só o resumo da SEFAZ; `completa` = XML arquivado."
+          },
+          "emitente": {
+            "type": "object",
+            "properties": {
+              "documento": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "nome": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "valor_total_centavos": {
+            "type": "integer"
+          },
+          "emitido_em": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ciencia": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pendente",
+                  "registrada",
+                  "fora_prazo",
+                  "erro"
+                ]
+              },
+              "em": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "manifestacao": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "codigo": {
+                "type": "integer",
+                "description": "210210 ciência, 210200 confirmação, 210220 desconhecimento, 210240 não realizada."
+              },
+              "em": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "protocolo": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "xml_disponivel": {
+            "type": "boolean"
+          },
+          "atualizado_em": {
+            "type": "string"
+          }
+        }
+      },
+      "CtePessoa": {
+        "type": "object",
+        "required": [
+          "documento",
+          "nome",
+          "endereco"
+        ],
+        "properties": {
+          "documento": {
+            "type": "string",
+            "description": "CPF (11) ou CNPJ (14) em dígitos."
+          },
+          "nome": {
+            "type": "string"
+          },
+          "ie": {
+            "type": "string",
+            "description": "Inscrição estadual, ou o literal 'ISENTO'. Opcional, mas exigido pela SEFAZ quando o tomador é contribuinte."
+          },
+          "endereco": {
+            "type": "object",
+            "required": [
+              "cep",
+              "logradouro",
+              "numero",
+              "bairro",
+              "codigo_municipio",
+              "municipio_nome",
+              "uf"
+            ],
+            "properties": {
+              "cep": {
+                "type": "string"
+              },
+              "logradouro": {
+                "type": "string"
+              },
+              "numero": {
+                "type": "string"
+              },
+              "complemento": {
+                "type": "string"
+              },
+              "bairro": {
+                "type": "string"
+              },
+              "codigo_municipio": {
+                "type": "string",
+                "description": "7 dígitos (IBGE)."
+              },
+              "municipio_nome": {
+                "type": "string"
+              },
+              "uf": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "MunicipioCodigoNome": {
+        "type": "object",
+        "required": [
+          "codigo",
+          "nome"
+        ],
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "description": "7 dígitos (IBGE)."
+          },
+          "nome": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

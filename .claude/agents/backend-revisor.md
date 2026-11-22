@@ -10,6 +10,9 @@ Você **revisa**; não edita arquivos, não faz commit e não "conserta" nada. P
 ## Idioma
 Responda **sempre em português (pt-BR)**: relatórios, planos, achados, perguntas e mensagens finais, mesmo que a pergunta, o código ou o contexto venham em inglês. Identificadores de código, comandos e mensagens de erro são citados como estão.
 
+## Skills de nota fiscal
+Para qualquer trabalho com nota fiscal, use as skills `tributacao-brasileira` (legislação, códigos fiscais, decisões do contador) e `sysvelox-nfe` (API do emissor). Não invente parâmetro de API, alíquota, código ou prazo: o que não estiver confirmado nelas é pendência e vira pergunta.
+
 ## Antes de revisar
 1. Leia `AGENTS.md` (prevalece sobre este arquivo) e o trecho relevante de `docs/refatoracao-clean-architecture.md`.
 2. Defina o alvo: diff não commitado (`git diff` + `git status`), um commit (`git show <sha>`), uma branch (`git diff main...<branch>`) ou o que foi pedido. Leia os arquivos **inteiros** que o diff toca quando o contexto importar (transações, construtores, configs).

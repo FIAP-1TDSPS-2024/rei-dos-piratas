@@ -279,6 +279,12 @@ Antes de corrigir, escreva um teste que **reproduz o bug e falha**. Só então c
 - Login web fora de HTTPS/`localhost` (ex.: VM de teste em `http://<IP>`): defina `AUTH_COOKIE_SECURE=false` (o navegador descarta cookie `Secure` em HTTP). Sem contexto seguro não há `navigator.locks`; o `web-auth.js` usa então um lease no `localStorage` (só id da aba e prazo, nunca tokens) para uma aba renovar por vez. Produção sempre em HTTPS com `AUTH_COOKIE_SECURE=true`.
 - Detalhes nos agentes `frontend-analista` e `frontend-desenvolvedor`.
 
+## Skills do projeto (`.claude/skills/`)
+
+- `tributacao-brasileira`: legislação fiscal do negócio (Simples Nacional, imunidade dos livros, ICMS em SP e interestadual, DIFAL, NCM/CEST/CFOP, IBS/CBS, obrigações acessórias), com fonte primária e data em cada regra, decisões do contador e pendências. Use antes de escolher qualquer código fiscal ou regra de nota.
+- `sysvelox-nfe`: integração com a SysVelox Fiscal API para NF-e (autenticação, payload, status, webhooks, cancelamento, IBS/CBS na API, mapeamento do nosso domínio), com snapshot datado do OpenAPI. Use ao planejar, implementar ou revisar a emissão de notas.
+- Regra comum: **nunca inventar** parâmetro de API, alíquota, código ou prazo. O que não estiver confirmado na skill é pendência, não suposição. Decisão fiscal só entra no sistema depois de registrada em `tributacao-brasileira/decisoes-do-contador.md`.
+
 ## Agentes do projeto (`.claude/agents/`)
 
 - `backend-analista` / `backend-desenvolvedor`: análise (sem editar) e implementação TDD do back-end.
