@@ -2,6 +2,7 @@ package br.com.fiap.rei_dos_piratas.application.service.impl;
 
 import br.com.fiap.rei_dos_piratas.application.service.CartaoService;
 import br.com.fiap.rei_dos_piratas.application.service.ClienteService;
+import br.com.fiap.rei_dos_piratas.application.service.EmissaoNotaFiscalService;
 import br.com.fiap.rei_dos_piratas.application.service.EnderecoService;
 import br.com.fiap.rei_dos_piratas.application.service.EstornoPagamentoService;
 import br.com.fiap.rei_dos_piratas.application.service.FreteService;
@@ -12,7 +13,9 @@ import br.com.fiap.rei_dos_piratas.domain.Enum.StatusEnum;
 import br.com.fiap.rei_dos_piratas.domain.Enum.StatusEstornoEnum;
 import br.com.fiap.rei_dos_piratas.domain.Enum.StatusPagamentoEnum;
 import br.com.fiap.rei_dos_piratas.domain.Enum.TipoConta;
+import br.com.fiap.rei_dos_piratas.domain.Enum.TipoEventoPagamento;
 import br.com.fiap.rei_dos_piratas.domain.Enum.TipoPagamentoEnum;
+import br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal;
 import br.com.fiap.rei_dos_piratas.domain.entity.*;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.ApiExternaException;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.CobrancaSemRespostaException;
@@ -56,18 +59,19 @@ public class PedidoServiceImpl implements PedidoService {
     private final GatewayPagamento gatewayPagamento;
     private final UsuarioAtualService usuarioAtual;
 
-    private final GatewayNfe gatewayNfe;
 
     private final CartaoService cartaoService;
     private final RegraParcelamento regraParcelamento;
     private final RegraBoleto regraBoleto;
     private final ExecutorTransacional executorTransacional;
     private final EstornoPagamentoService estornoPagamentoService;
+    private final EmissaoNotaFiscalService emissaoNotaFiscalService;
 
-    public PedidoServiceImpl(PedidoRepository repository, ProdutoRepository produtoRepository, EnderecoService enderecoService, DadosEmpresaRepository dadosEmpresaRepository, FreteService freteService, GatewayFrete gatewayFrete, ClienteService clienteService, GatewayPagamento gatewayPagamento, UsuarioAtualService usuarioAtual, GatewayNfe gatewayNfe,
+    public PedidoServiceImpl(PedidoRepository repository, ProdutoRepository produtoRepository, EnderecoService enderecoService, DadosEmpresaRepository dadosEmpresaRepository, FreteService freteService, GatewayFrete gatewayFrete, ClienteService clienteService, GatewayPagamento gatewayPagamento, UsuarioAtualService usuarioAtual,
                              CartaoService cartaoService, RegraParcelamento regraParcelamento, RegraBoleto regraBoleto,
-                             ExecutorTransacional executorTransacional, EstornoPagamentoService estornoPagamentoService) {
-        this.gatewayNfe = gatewayNfe;
+                             ExecutorTransacional executorTransacional, EstornoPagamentoService estornoPagamentoService,
+                             EmissaoNotaFiscalService emissaoNotaFiscalService) {
+        this.emissaoNotaFiscalService = emissaoNotaFiscalService;
         this.cartaoService = cartaoService;
         this.regraParcelamento = regraParcelamento;
         this.regraBoleto = regraBoleto;
@@ -344,14 +348,20 @@ public class PedidoServiceImpl implements PedidoService {
         return this.repository.update(pedido);
     }
 
-    @Transactional
-    @Override
-    public void pagarPedido(Long id) {
+    /**
+     * Libera o pedido pago para envio: cria o frete e solicita a nota de venda. Só é chamado pelo evento de
+     * pagamento, dentro da transação dele (por isso não tem {@code @Transactional} próprio).
+     */
+    private void pagarPedido(Long id) {
         log.info("Iniciando pagamento do pedido ID={}", id);
         Pedido pedido = this.findById(id);
 
         if (pedido.getStatus() == StatusEnum.AGUARDANDO_PAGAMENTO) {
             pedido.setStatus(StatusEnum.PREPARANDO_ENVIO);
+            if (pedido.getNotaFiscal() == null) {
+                // Gravada junto com o pagamento; o envio ao emissor é feito depois do commit
+                pedido.setNotaFiscal(NotaFiscal.venda(id));
+            }
             log.debug("Status do pedido ID={} atualizado para PREPARANDO_ENVIO, criando pedido de frete na API", id);
 
             SolicitacaoEnvio solicitacao = SolicitacaoEnvio.para(
@@ -792,6 +802,22 @@ public class PedidoServiceImpl implements PedidoService {
         boolean estornar = this.executorTransacional.emTransacao(() -> this.aplicarEventoCobranca(pedidoId, evento));
         if (estornar) {
             this.estornarPagamentoTardio(pedidoId);
+        }
+        if (evento.tipo() == TipoEventoPagamento.CONFIRMADA || evento.tipo() == TipoEventoPagamento.RECEBIDA) {
+            this.emitirNotaDeVenda(pedidoId);
+        }
+    }
+
+    /**
+     * A falha do emissor não desfaz nem reprocessa o pagamento: a nota continua aguardando emissão
+     * e é enviada de novo (mesma chave de idempotência) no próximo evento de pagamento ou numa nova tentativa.
+     */
+    private void emitirNotaDeVenda(Long pedidoId) {
+        try {
+            this.emissaoNotaFiscalService.emitirNotaDeVenda(pedidoId);
+        } catch (RegraDeNegocioException | ApiExternaException e) {
+            log.warn("[NFE] Nota de venda do pedido ID={} não foi emitida agora ({}): continua aguardando emissão",
+                    pedidoId, e.getClass().getSimpleName());
         }
     }
 

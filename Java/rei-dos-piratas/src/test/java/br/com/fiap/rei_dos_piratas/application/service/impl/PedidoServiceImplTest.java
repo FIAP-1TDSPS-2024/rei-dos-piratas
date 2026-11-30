@@ -35,6 +35,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
@@ -53,6 +54,7 @@ class PedidoServiceImplTest {
     private CartaoService cartaoService;
     private ExecutorTransacionalFalso executor;
     private br.com.fiap.rei_dos_piratas.application.service.EstornoPagamentoService estornoPagamentoService;
+    private br.com.fiap.rei_dos_piratas.application.service.EmissaoNotaFiscalService emissaoNotaFiscalService;
 
     /** Executa na hora e registra se o trecho está dentro de uma transação. */
     static class ExecutorTransacionalFalso implements ExecutorTransacional {
@@ -92,13 +94,15 @@ class PedidoServiceImplTest {
         this.cartaoService = mock(CartaoService.class);
         this.executor = new ExecutorTransacionalFalso();
         this.estornoPagamentoService = mock(br.com.fiap.rei_dos_piratas.application.service.EstornoPagamentoService.class);
+        this.emissaoNotaFiscalService = mock(br.com.fiap.rei_dos_piratas.application.service.EmissaoNotaFiscalService.class);
         this.pedidoService = servicoComBoletoVencendoEm(3);
     }
 
     private PedidoService servicoComBoletoVencendoEm(int diasVencimento) {
         RegraParcelamento regraParcelamento = new RegraParcelamento(new BigDecimal("100.00"), 3);
         return new PedidoServiceImpl(pedidoRepository, produtoRepository, enderecoService, dadosEmpresaRepository, freteService, gatewayFrete, clienteService, gatewayPagamento, usuarioAtual,
-                cartaoService, regraParcelamento, new RegraBoleto(diasVencimento), executor, estornoPagamentoService);
+                cartaoService, regraParcelamento, new RegraBoleto(diasVencimento), executor, estornoPagamentoService,
+                emissaoNotaFiscalService);
     }
 
     /** Cobrança de boleto criada: id, valor líquido e URL do PDF. */
@@ -459,7 +463,7 @@ class PedidoServiceImplTest {
     }
 
     @Test
-    void pagarPedido_DeveAtualizarStatusParaPreparandoEnvio() {
+    void pagamentoConfirmado_DeveAtualizarStatusParaPreparandoEnvio() {
         // Arrange
         Cliente cliente = criarCliente();
         Produto produto = criarProduto(1L, "Produto Teste", "Jonas Oliveira", "ACAO", 10, BigDecimal.valueOf(100));
@@ -509,11 +513,10 @@ class PedidoServiceImplTest {
         when(pedidoRepository.findById(1L)).thenReturn(pedido);
 
         // Act
-        pedidoService.pagarPedido(1L);
+        pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.CONFIRMADA, 1L));
 
         // Assert
-        verify(pedidoRepository, times(1)).findById(1L);
-        verify(pedidoRepository, times(2)).update(pedido);  // Chamado em enriquecerPedidoPorFrete e em pagarPedido
+        verify(pedidoRepository, atLeastOnce()).update(pedido);
         assertThat(pedido.getStatus()).isEqualTo(StatusEnum.PREPARANDO_ENVIO);
     }
 
@@ -1549,14 +1552,14 @@ class PedidoServiceImplTest {
     }
 
     @Test
-    void pagarPedido_DeveEnviarLojaComoRemetenteClienteComoDestinoProdutosEVolume() {
+    void pagamentoConfirmado_DeveEnviarLojaComoRemetenteClienteComoDestinoProdutosEVolume() {
         // Arrange
         Pedido pedido = pedidoDeCartaoAguardandoPagamento(1L, 10, 2);
         when(pedidoRepository.findById(1L)).thenReturn(pedido);
         prepararCriacaoDeFrete();
 
         // Act
-        pedidoService.pagarPedido(1L);
+        pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.CONFIRMADA, 1L));
 
         // Assert
         ArgumentCaptor<SolicitacaoEnvio> captor = ArgumentCaptor.forClass(SolicitacaoEnvio.class);
@@ -1804,5 +1807,87 @@ class PedidoServiceImplTest {
         verify(produtoRepository, never()).update(any(Produto.class));
         verify(pedidoRepository, never()).create(any(Pedido.class));
         assertThat(ativo.getEstoque()).isEqualTo(10);
+    }
+
+    @Test
+    void pagamentoConfirmado_DeveSolicitarANotaFiscalDeVenda() {
+        Pedido pedido = pedidoDeCartaoAguardandoPagamento(1L, 10, 2);
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+        prepararCriacaoDeFrete();
+
+        pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.CONFIRMADA, 1L));
+
+        assertThat(pedido.getNotaFiscal()).isNotNull();
+        assertThat(pedido.getNotaFiscal().getStatus()).isEqualTo(br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.SOLICITADA);
+        assertThat(pedido.getNotaFiscal().getChaveIdempotencia()).isEqualTo("nfe-pedido-1");
+    }
+
+    @Test
+    void pagamentoConfirmado_NaoTrocaANotaFiscalJaExistente() {
+        Pedido pedido = pedidoDeCartaoAguardandoPagamento(1L, 10, 2);
+        br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal existente =
+                br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal.venda(1L);
+        existente.setId(30L);
+        pedido.setNotaFiscal(existente);
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+        prepararCriacaoDeFrete();
+
+        pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.CONFIRMADA, 1L));
+
+        assertThat(pedido.getNotaFiscal()).isSameAs(existente);
+    }
+
+    @Test
+    void processarEventoCobranca_PagamentoConfirmadoEmiteANotaDepoisDaTransacao() {
+        Pedido pedido = pedidoDeCartaoAguardandoPagamento(1L, 10, 2);
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+        prepararCriacaoDeFrete();
+        boolean[] emitidaDentroDaTransacao = {true};
+        doAnswer(inv -> {
+            emitidaDentroDaTransacao[0] = executor.dentroDeTransacao;
+            return null;
+        }).when(emissaoNotaFiscalService).emitirNotaDeVenda(1L);
+
+        pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.CONFIRMADA, 1L));
+
+        verify(emissaoNotaFiscalService).emitirNotaDeVenda(1L);
+        assertThat(emitidaDentroDaTransacao[0]).isFalse();
+    }
+
+    @Test
+    void processarEventoCobranca_EmissorSemRespostaNaoDesfazOPagamento() {
+        Pedido pedido = pedidoDeCartaoAguardandoPagamento(1L, 10, 2);
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+        prepararCriacaoDeFrete();
+        doThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.NotaFiscalSemRespostaException("sem resposta"))
+                .when(emissaoNotaFiscalService).emitirNotaDeVenda(1L);
+
+        assertThatCode(() -> pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.CONFIRMADA, 1L)))
+                .doesNotThrowAnyException();
+        assertThat(pedido.getStatus()).isEqualTo(StatusEnum.PREPARANDO_ENVIO);
+    }
+
+    @Test
+    void processarEventoCobranca_NotaRecusadaPeloEmissorNaoDesfazOPagamento() {
+        Pedido pedido = pedidoDeCartaoAguardandoPagamento(1L, 10, 2);
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+        prepararCriacaoDeFrete();
+        doThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.NotaFiscalInvalidaException("NCM inválido", "INVALID_NCM", "items[0].ncm"))
+                .when(emissaoNotaFiscalService).emitirNotaDeVenda(1L);
+
+        assertThatCode(() -> pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.CONFIRMADA, 1L)))
+                .doesNotThrowAnyException();
+        assertThat(pedido.getStatus()).isEqualTo(StatusEnum.PREPARANDO_ENVIO);
+    }
+
+    @Test
+    void processarEventoCobranca_CobrancaVencidaNaoEmiteNota() {
+        Pedido pedido = pedidoDeCartaoAguardandoPagamento(1L, 10, 2);
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+        when(pedidoRepository.update(any(Pedido.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.VENCIDA, 1L));
+
+        verify(emissaoNotaFiscalService, never()).emitirNotaDeVenda(any());
     }
 }

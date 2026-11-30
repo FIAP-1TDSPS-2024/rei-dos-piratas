@@ -20,4 +20,11 @@ public class JpaCidadeEntity {
 
     @ManyToOne()
     private JpaEstadoEntity estado;
+
+    @Column(length = 7)
+    private String codigoIbge;
+
+    public JpaCidadeEntity(Long id, String cidadeNome, JpaEstadoEntity estado) {
+        this(id, cidadeNome, estado, null);
+    }
 }

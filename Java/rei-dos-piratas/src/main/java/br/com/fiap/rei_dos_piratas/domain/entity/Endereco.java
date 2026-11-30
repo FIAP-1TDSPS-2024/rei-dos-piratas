@@ -35,7 +35,8 @@ public class Endereco {
             this.logradouro = dados.logradouro();
             this.bairro = dados.bairro();
         }
-        this.cidade = new Cidade(null, dados.cidade(), new Estado(null, dados.estadoNome(), dados.estadoSigla()));
+        this.cidade = new Cidade(null, dados.cidade(), new Estado(null, dados.estadoNome(), dados.estadoSigla()),
+                dados.codigoMunicipio());
     }
 
     @Override

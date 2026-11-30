@@ -56,7 +56,8 @@ As variáveis de ambiente podem ficar num arquivo `.env`. O `compose.yaml` já o
 | S3 | `S3_BUCKET_NAME_PRODUTOS`, `AWS_REGION` | Bucket das imagens de produto. Sem ele o upload responde `502` ("não configurado"). Credenciais pela cadeia padrão da AWS (IAM role em produção) |
 | ViaCEP | `CEP_URL` | Padrão: `https://viacep.com.br`. Consulta de CEP no cadastro de endereço |
 | Melhor Envio | `ME_URL`, `ME_CLIENT_ID`, `ME_SECRET`, `ME_REDIRECT_URI`, `ME_SERVICE_DEVOLUCAO` | `ME_SERVICE_DEVOLUCAO` é o id do serviço de entrega usado no frete reverso |
-| SysVelox (NF-e) | `SYSVELOX_URL`, `SYSVELOX_API_KEY`, `SYSVELOX_COMPANY_ID` | Padrão da URL: `https://api.sysvelox.com`. A chave (`sk_test_`/`sk_live_`) define o ambiente. Só o client existe por enquanto; a emissão ainda não está ligada aos pedidos |
+| SysVelox (NF-e) | `SYSVELOX_URL`, `SYSVELOX_API_KEY`, `SYSVELOX_COMPANY_ID` | Padrão da URL: `https://api.sysvelox.com`. A chave (`sk_test_`/`sk_live_`) define o ambiente. A nota de venda é emitida depois da confirmação do pagamento |
+| Indicadores da NF-e | `NFE_MODALIDADE_FRETE`, `NFE_INDICADOR_PRESENCA` | Padrões provisórios `0` (frete contratado pela loja) e `2` (venda pela internet), até a confirmação do contador |
 | Parcelamento | `PAGAMENTO_PARCELAMENTO_VALOR_MINIMO`, `PAGAMENTO_PARCELAMENTO_MAX_PARCELAS` | Padrões: `100.00` (abaixo disso, só à vista) e `3` parcelas |
 | Boleto | `PAGAMENTO_BOLETO_DIAS_VENCIMENTO` | Padrão: `3` dias corridos |
 | SQS | `SQS_ENABLED`, `SQS_QUEUE_NAME`, `AWS_REGION` | O listener só existe com `SQS_ENABLED=true`. Região padrão: `sa-east-1`. Credenciais pela cadeia padrão da AWS (IAM role em produção). Ajuste fino: `SQS_MAX_CONCURRENT_MESSAGES`, `SQS_MAX_MESSAGES_PER_POLL`, `SQS_POLL_TIMEOUT`, `SQS_VISIBILITY_TIMEOUT` |
@@ -230,7 +231,7 @@ Todas as rotas exigem `ENDERECO_MANAGE`.
 
 O status do pedido avança sozinho pelos eventos do Asaas (pagamento) e do Melhor Envio (postagem e entrega). Não há endpoint para marcar pagamento ou envio manualmente.
 
-O campo `nota_fiscal` da resposta traz a chave de acesso da NF-e de venda, só depois de autorizada (antes, `null`). A emissão pela SysVelox ainda não está ligada ao fluxo do pedido.
+O campo `nota_fiscal` da resposta traz a chave de acesso da NF-e de venda, só depois de autorizada (antes, `null`). A NF-e de venda é solicitada quando o pagamento é confirmado e enviada à SysVelox logo depois; se o emissor falhar, o pagamento continua válido e a nota é reenviada no próximo evento de pagamento. O resultado da autorização (webhook da SysVelox) ainda não é processado.
 
 ### Devoluções — `/devolucoes`
 

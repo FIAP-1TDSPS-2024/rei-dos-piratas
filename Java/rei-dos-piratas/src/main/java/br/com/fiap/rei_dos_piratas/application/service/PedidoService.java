@@ -22,7 +22,6 @@ public interface PedidoService {
     Pedido fazerPedido(Pedido pedido);
     /** {@code pagamentoCartao} é nulo para PIX/boleto e obrigatório para cartão. */
     Pedido fazerPedido(Pedido pedido, PagamentoCartao pagamentoCartao);
-    void pagarPedido(Long id);
     String organizarPedidosParaEnvio(List<Long> pedidos);
     Map<Long, String> gerarEtiquetasParaEnvio(List<Long> pedidos);
     String imprimirEtiquetasEnvio(List<Long> pedidos);

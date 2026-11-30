@@ -55,6 +55,7 @@ class PedidoFluxoIntegrationTest {
     @MockBean br.com.fiap.rei_dos_piratas.domain.gateway.GatewayFrete envios;
     @MockBean
     CobrancaAppClient cobranca;
+    @MockBean br.com.fiap.rei_dos_piratas.domain.gateway.GatewayNfe nfe;
     TransactionTemplate tx;
     final UUID ida = UUID.fromString("123e4567-e89b-12d3-a456-426614174010");
     final UUID volta = UUID.fromString("123e4567-e89b-12d3-a456-426614174011");
@@ -105,12 +106,17 @@ class PedidoFluxoIntegrationTest {
         when(envios.comprarEnvios(anyList())).thenReturn(new br.com.fiap.rei_dos_piratas.domain.gateway.ResultadoCompraEnvios(null));
         when(envios.gerarEtiquetas(anyList())).thenReturn(Map.of(ida,new br.com.fiap.rei_dos_piratas.domain.gateway.ResultadoEtiqueta(true,"OK")));
         when(envios.obterLinkImpressao(anyList())).thenReturn("https://example.com/etiquetas");
+        // id_documento é único em NOTAS_FISCAIS: cada emissão recebe um id novo, como na SysVelox
+        var proximoDocumento = new java.util.concurrent.atomic.AtomicInteger(9601);
+        when(nfe.emitir(any())).thenAnswer(inv -> new br.com.fiap.rei_dos_piratas.domain.gateway.NotaFiscalAceita(
+                "nf_fluxo_" + proximoDocumento.getAndIncrement(), br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.PROCESSANDO));
         when(envios.criarEnvioReverso(any())).thenReturn(new br.com.fiap.rei_dos_piratas.domain.gateway.EnvioCriado(volta,"PROTOCOLO-VOLTA",new BigDecimal("12.35"),3));
     }
 
     @AfterEach
     void limpar() {
         banco(() -> {
+            sql("DELETE FROM NOTAS_FISCAIS WHERE pedido_id IN (SELECT id FROM PEDIDOS WHERE cliente_id=9601)");
             sql("DELETE FROM ESTORNOS WHERE pagamento_id IN (SELECT id FROM PAGAMENTOS WHERE pedido_id IN (SELECT id FROM PEDIDOS WHERE cliente_id=9601))");
             sql("DELETE FROM PAGAMENTOS WHERE pedido_id IN (SELECT id FROM PEDIDOS WHERE cliente_id=9601)");
             sql("DELETE FROM CARTOES_CLIENTE WHERE cliente_id=9601");
@@ -143,9 +149,13 @@ class PedidoFluxoIntegrationTest {
         return new PagamentoCartao(null,new DadosCartaoCredito("CLIENTE FLUXO","4111111111111234","12","2030","987"),1,"200.1.2.3");
     }
     Pedido criar() { return pedidos.fazerPedido(novoPedido()); }
+    /** Confirmação do pagamento como chega do Asaas: é o que libera o pedido para envio. */
+    void pagar(Pedido pedido) {
+        pedidos.processarEventoCobranca(pedido.getId(), eventoCobranca("PAYMENT_CONFIRMED", pedidos.findById(pedido.getId())));
+    }
     Pedido entregue() throws Exception {
         Pedido pedido = criar();
-        pedidos.pagarPedido(pedido.getId());
+        pagar(pedido);
         evento(ida,"order.delivered");
         return pedidos.findById(pedido.getId());
     }
@@ -175,7 +185,7 @@ class PedidoFluxoIntegrationTest {
         assertThat(pedidos.findById(criado.getId()).getProdutosAdicionados()).hasSize(1);
         assertThat(((Number)valor("SELECT estoque FROM PRODUTOS WHERE id=9601")).intValue()).isEqualTo(97);
         Long itemId = pedidos.findById(criado.getId()).getProdutosAdicionados().getFirst().getId();
-        pedidos.pagarPedido(criado.getId());
+        pagar(criado);
         assertThat(pedidos.findByPedidoFrete(ida)).isPresent();
         funcionarioLogado();
         assertThat(pedidos.findAll(0,10).pageItems()).extracting(Pedido::getId).contains(criado.getId());
@@ -239,7 +249,10 @@ class PedidoFluxoIntegrationTest {
         assertThat(pedidos.findById(primeiro.getId()).getStatus()).isEqualTo(StatusEnum.CANCELADO);
         assertThat(((Number)valor("SELECT estoque FROM PRODUTOS WHERE id=9601")).intValue()).isEqualTo(100);
         Pedido segundo = criar();
-        pedidos.pagarPedido(segundo.getId());
+        pagar(segundo);
+        // pedido pago: o cancelamento estorna no Asaas
+        when(cobranca.estornarCobranca(any(), any())).thenReturn(new EstornoCobrancaResponseDto(
+                "pay", "CONFIRMED", List.of(new EstornoCobrancaResponseDto.Estorno("PENDING", new BigDecimal("98.95"), null))));
         pedidos.cancelarPedido(segundo.getId());
         assertThat(pedidos.findById(segundo.getId()).getPedidoFrete()).isEqualTo(ida);
         assertThat(((Number)valor("SELECT estoque FROM PRODUTOS WHERE id=9601")).intValue()).isEqualTo(100);
@@ -274,7 +287,7 @@ class PedidoFluxoIntegrationTest {
     void falhaDeFreteMantemPedidoAguardandoPagamento() {
         var pedido = criar();
         when(envios.criarEnvio(any())).thenThrow(new IllegalStateException("Frete indisponivel"));
-        assertThatThrownBy(() -> pedidos.pagarPedido(pedido.getId())).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> pagar(pedido)).isInstanceOf(IllegalStateException.class);
         var salvo = pedidos.findById(pedido.getId());
         assertThat(salvo.getStatus()).isEqualTo(StatusEnum.AGUARDANDO_PAGAMENTO);
         assertThat(salvo.getPedidoFrete()).isNull();
@@ -284,7 +297,7 @@ class PedidoFluxoIntegrationTest {
     @Test
     void loteAtualizaSomentePedidosComStatusElegivel() {
         var pago = criar();
-        pedidos.pagarPedido(pago.getId());
+        pagar(pago);
         var pendente = criar();
         assertThat(pedidos.organizarPedidosParaEnvio(List.of(pago.getId(),pendente.getId()))).isNull();
         assertThat(pedidos.findById(pago.getId()).getStatus()).isEqualTo(StatusEnum.AGUARDANDO_GERACAO_ETIQUETA);
@@ -343,6 +356,47 @@ class PedidoFluxoIntegrationTest {
                 new EventoCobrancaDto.Payment("pay_000009601",null,criado.getId().toString()),null)));
 
         assertThat(pedidos.findById(criado.getId()).getStatus()).isEqualTo(StatusEnum.PREPARANDO_ENVIO);
+    }
+
+    @Test
+    void confirmacaoDoPagamentoGravaANotaDeVendaEEnviaAoEmissor() {
+        Pedido criado = pedidos.fazerPedido(novoPedido(TipoPagamentoEnum.BOLETO));
+
+        pedidos.processarEventoCobranca(criado.getId(), eventoCobranca("PAYMENT_CONFIRMED", pedidos.findById(criado.getId())));
+
+        assertThat(pedidos.findById(criado.getId()).getStatus()).isEqualTo(StatusEnum.PREPARANDO_ENVIO);
+        assertThat(valor("SELECT status FROM NOTAS_FISCAIS WHERE pedido_id="+criado.getId())).isEqualTo("PROCESSANDO");
+        assertThat((String) valor("SELECT id_documento FROM NOTAS_FISCAIS WHERE pedido_id="+criado.getId())).startsWith("nf_fluxo_");
+        assertThat(valor("SELECT chave_idempotencia FROM NOTAS_FISCAIS WHERE pedido_id="+criado.getId()))
+                .isEqualTo("nfe-pedido-"+criado.getId());
+    }
+
+    @Test
+    void emissorSemRespostaNaoDesfazOPagamentoEANotaFicaAguardandoEmissao() {
+        when(nfe.emitir(any())).thenThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.NotaFiscalSemRespostaException("sem resposta"));
+        Pedido criado = pedidos.fazerPedido(novoPedido(TipoPagamentoEnum.BOLETO));
+
+        pedidos.processarEventoCobranca(criado.getId(), eventoCobranca("PAYMENT_CONFIRMED", pedidos.findById(criado.getId())));
+
+        assertThat(pedidos.findById(criado.getId()).getStatus()).isEqualTo(StatusEnum.PREPARANDO_ENVIO);
+        assertThat(valor("SELECT status FROM NOTAS_FISCAIS WHERE pedido_id="+criado.getId())).isEqualTo("SOLICITADA");
+        assertThat(valor("SELECT COUNT(*) FROM NOTAS_FISCAIS WHERE pedido_id="+criado.getId()+" AND id_documento IS NULL"))
+                .isEqualTo(1L);
+    }
+
+    @Test
+    void eventoRepetidoDepoisDaFalhaReenviaAMesmaNota() {
+        when(nfe.emitir(any()))
+                .thenThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.NotaFiscalSemRespostaException("sem resposta"))
+                .thenReturn(new br.com.fiap.rei_dos_piratas.domain.gateway.NotaFiscalAceita(
+                        "nf_fluxo_reenvio", br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.PROCESSANDO));
+        Pedido criado = pedidos.fazerPedido(novoPedido(TipoPagamentoEnum.BOLETO));
+
+        pedidos.processarEventoCobranca(criado.getId(), eventoCobranca("PAYMENT_CONFIRMED", pedidos.findById(criado.getId())));
+        pedidos.processarEventoCobranca(criado.getId(), eventoCobranca("PAYMENT_RECEIVED", pedidos.findById(criado.getId())));
+
+        assertThat(valor("SELECT COUNT(*) FROM NOTAS_FISCAIS WHERE pedido_id="+criado.getId())).isEqualTo(1L);
+        assertThat(valor("SELECT id_documento FROM NOTAS_FISCAIS WHERE pedido_id="+criado.getId())).isEqualTo("nf_fluxo_reenvio");
     }
 
     /** Evento como chega do Asaas, passando pelo mesmo tradutor do listener. */

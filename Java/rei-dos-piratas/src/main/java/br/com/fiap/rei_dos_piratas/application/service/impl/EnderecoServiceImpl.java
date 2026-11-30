@@ -116,6 +116,10 @@ public class EnderecoServiceImpl implements EnderecoService {
             log.debug("[ENDERECO] Cidade '{}' não encontrada no estado '{}' - criando novo registro",
                     endereco.getCidade().getNome(), estado.getNome());
             cidade = cidadeRepository.save(endereco.getCidade());
+        } else if (cidade.getCodigoIbge() == null && endereco.getCidade().getCodigoIbge() != null) {
+            // Cidade gravada antes de guardarmos o código do IBGE (exigido na NF-e)
+            cidade.setCodigoIbge(endereco.getCidade().getCodigoIbge());
+            cidade = cidadeRepository.save(cidade);
         }
 
         endereco.setCidade(cidade);

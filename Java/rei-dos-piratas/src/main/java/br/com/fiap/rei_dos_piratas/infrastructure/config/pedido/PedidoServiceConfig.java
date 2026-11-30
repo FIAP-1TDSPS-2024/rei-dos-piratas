@@ -2,6 +2,7 @@ package br.com.fiap.rei_dos_piratas.infrastructure.config.pedido;
 
 import br.com.fiap.rei_dos_piratas.application.service.CartaoService;
 import br.com.fiap.rei_dos_piratas.application.service.ClienteService;
+import br.com.fiap.rei_dos_piratas.application.service.EmissaoNotaFiscalService;
 import br.com.fiap.rei_dos_piratas.application.service.EnderecoService;
 import br.com.fiap.rei_dos_piratas.application.service.EstornoPagamentoService;
 import br.com.fiap.rei_dos_piratas.application.service.FreteService;
@@ -36,9 +37,11 @@ public class PedidoServiceConfig {
                                        RegraParcelamento regraParcelamento,
                                        RegraBoleto regraBoleto,
                                        ExecutorTransacional executorTransacional,
-                                       EstornoPagamentoService estornoPagamentoService) {
+                                       EstornoPagamentoService estornoPagamentoService,
+                                       EmissaoNotaFiscalService emissaoNotaFiscalService) {
         return new PedidoServiceImpl(repository, produtoRepository, enderecoService, dadosEmpresaRepository, freteService, gatewayFrete, clienteService, gatewayPagamento, usuarioAtual,
-                cartaoService, regraParcelamento, regraBoleto, executorTransacional, estornoPagamentoService);
+                cartaoService, regraParcelamento, regraBoleto, executorTransacional, estornoPagamentoService,
+                emissaoNotaFiscalService);
     }
 
 }

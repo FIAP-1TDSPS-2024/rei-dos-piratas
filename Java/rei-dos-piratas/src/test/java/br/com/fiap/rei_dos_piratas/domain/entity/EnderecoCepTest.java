@@ -53,4 +53,13 @@ class EnderecoCepTest {
         assertThat(endereco.getCidade().getNome()).isEqualTo("São Paulo");
         assertThat(endereco.getCidade().getEstado().getSigla()).isEqualTo("SP");
     }
+
+    @Test
+    void cidadeDoCepLevaOCodigoIbgeDoMunicipio() {
+        Endereco endereco = new Endereco();
+
+        endereco.aplicarCep(new EnderecoCep("01001000", "Praça da Sé", "Sé", "São Paulo", "São Paulo", "SP", "3550308"));
+
+        assertThat(endereco.getCidade().getCodigoIbge()).isEqualTo("3550308");
+    }
 }

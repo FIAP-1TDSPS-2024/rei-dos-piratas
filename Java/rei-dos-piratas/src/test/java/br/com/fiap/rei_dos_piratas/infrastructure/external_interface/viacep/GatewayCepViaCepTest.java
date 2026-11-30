@@ -43,7 +43,7 @@ class GatewayCepViaCepTest {
 
         Optional<EnderecoCep> endereco = gateway.consultar("01001000");
 
-        assertThat(endereco).contains(new EnderecoCep("01001000", "Praça da Sé", "Sé", "São Paulo", "São Paulo", "SP"));
+        assertThat(endereco).contains(new EnderecoCep("01001000", "Praça da Sé", "Sé", "São Paulo", "São Paulo", "SP", "3550308"));
     }
 
     @Test
@@ -84,5 +84,16 @@ class GatewayCepViaCepTest {
     void cepForaDoFormatoNaoChamaOFornecedor() {
         assertThat(gateway.consultar("123")).isEmpty();
         assertThat(viaCep.getAllServeEvents()).isEmpty();
+    }
+
+    @Test
+    void deveTrazerOCodigoIbgeDoMunicipio() {
+        viaCep.stubFor(get("/ws/01001000/json/").willReturn(okJson("""
+                {"cep": "01001-000", "logradouro": "Praça da Sé", "bairro": "Sé", "localidade": "São Paulo",
+                 "uf": "SP", "estado": "São Paulo", "ibge": "3550308"}
+                """)));
+
+        assertThat(gateway.consultar("01001000")).get()
+                .extracting(EnderecoCep::codigoMunicipio).isEqualTo("3550308");
     }
 }

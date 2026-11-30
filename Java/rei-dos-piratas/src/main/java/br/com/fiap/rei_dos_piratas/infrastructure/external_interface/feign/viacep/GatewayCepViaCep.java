@@ -36,7 +36,7 @@ public class GatewayCepViaCep implements GatewayCep {
             return Optional.empty();
         }
         return Optional.of(new EnderecoCep(cep, vazioSeNulo(resposta.logradouro()), vazioSeNulo(resposta.bairro()),
-                resposta.localidade(), resposta.estado(), resposta.uf()));
+                resposta.localidade(), resposta.estado(), resposta.uf(), resposta.ibge()));
     }
 
     private static String vazioSeNulo(String valor) {

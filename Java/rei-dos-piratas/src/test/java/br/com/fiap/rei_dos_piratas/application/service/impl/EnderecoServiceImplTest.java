@@ -178,4 +178,20 @@ class EnderecoServiceImplTest {
                 .isInstanceOf(ValidacaoException.class);
         verify(gatewayCep, never()).consultar(any());
     }
+
+    @Test
+    void save_DevePreencherOCodigoIbgeDaCidadeJaCadastradaSemCodigo() {
+        when(gatewayCep.consultar("01001000")).thenReturn(Optional.of(
+                new EnderecoCep("01001000", "Praça da Sé", "Sé", "São Paulo", "São Paulo", "SP", "3550308")));
+        Estado sp = new Estado(1L, "São Paulo", "SP");
+        when(estadoRepository.findFirstByNome("São Paulo")).thenReturn(sp);
+        when(cidadeRepository.findFirstByCidadeNomeAndEstadoNome("São Paulo", "São Paulo"))
+                .thenReturn(new Cidade(5L, "São Paulo", sp));
+
+        Endereco salvo = service.save(digitado("01001000"));
+
+        assertThat(salvo.getCidade().getId()).isEqualTo(5L);
+        assertThat(salvo.getCidade().getCodigoIbge()).isEqualTo("3550308");
+        verify(cidadeRepository).save(argThat(cidade -> "3550308".equals(cidade.getCodigoIbge())));
+    }
 }

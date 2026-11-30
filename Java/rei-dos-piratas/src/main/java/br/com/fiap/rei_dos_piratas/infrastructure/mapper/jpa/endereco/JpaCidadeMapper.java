@@ -13,7 +13,8 @@ public class JpaCidadeMapper {
         return new Cidade(
                 cidade.getId(),
                 cidade.getCidadeNome(),
-                JpaEstadoMapper.toEntity(cidade.getEstado()));
+                JpaEstadoMapper.toEntity(cidade.getEstado()),
+                cidade.getCodigoIbge());
     }
 
     public static JpaCidadeEntity toJpaEntity(Cidade cidade) {
@@ -24,7 +25,8 @@ public class JpaCidadeMapper {
         return new JpaCidadeEntity(
                 cidade.getId(),
                 cidade.getNome(),
-                JpaEstadoMapper.toJpaEntity(cidade.getEstado()));
+                JpaEstadoMapper.toJpaEntity(cidade.getEstado()),
+                cidade.getCodigoIbge());
     }
 
     private JpaCidadeMapper() {}

@@ -14,4 +14,11 @@ public class Cidade {
     String nome;
 
     Estado estado;
+
+    /** Código do município no IBGE (7 dígitos), exigido na NF-e; vem do CEP. Nulo em cidades antigas. */
+    String codigoIbge;
+
+    public Cidade(Long id, String nome, Estado estado) {
+        this(id, nome, estado, null);
+    }
 }

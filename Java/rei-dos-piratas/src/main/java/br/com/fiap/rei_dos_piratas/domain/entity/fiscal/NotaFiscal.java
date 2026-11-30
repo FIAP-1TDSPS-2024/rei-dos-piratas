@@ -2,6 +2,7 @@ package br.com.fiap.rei_dos_piratas.domain.entity.fiscal;
 
 import br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException;
+import br.com.fiap.rei_dos_piratas.domain.gateway.NotaFiscalAceita;
 import jakarta.validation.constraints.*;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -96,6 +97,24 @@ public class NotaFiscal {
     /** Autorizada pela SEFAZ, com chave de acesso (pode ser referenciada numa devolução). */
     public boolean autorizada() {
         return this.status == StatusNotaFiscalEnum.AUTORIZADA && this.chaveAcesso != null;
+    }
+
+    /** Ainda não chegou ao emissor: falta enviar (ou a tentativa anterior ficou sem resposta). */
+    public boolean aguardaEmissao() {
+        return this.status == StatusNotaFiscalEnum.SOLICITADA && this.idDocumento == null;
+    }
+
+    /**
+     * Registra a resposta do emissor à emissão. Não rebaixa o status: o resultado (webhook ou consulta)
+     * pode ter sido gravado antes da resposta do POST. O id do documento, uma vez gravado, não muda.
+     */
+    public void registrarAceite(NotaFiscalAceita aceite) {
+        if (this.idDocumento == null) {
+            this.idDocumento = aceite.idDocumento();
+        }
+        if (this.status == StatusNotaFiscalEnum.SOLICITADA && aceite.status() != null) {
+            this.status = aceite.status();
+        }
     }
 
     /** Nota de devolução tem nota original; nota de venda não tem. */
