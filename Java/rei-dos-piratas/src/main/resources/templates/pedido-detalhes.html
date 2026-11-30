@@ -183,6 +183,28 @@
                 </div>
             </div>
 
+            <!-- Nota fiscal de venda -->
+            <div class="bg-white rounded-2xl shadow-sm p-6 text-sm space-y-2">
+                <h2 class="font-bold text-gray-800">Nota fiscal</h2>
+                <p th:if="${notaFiscal == null}" class="text-gray-500">Solicitada quando o pagamento for confirmado.</p>
+                <th:block th:if="${notaFiscal != null}">
+                    <p>Status: <span class="font-semibold" th:text="${notaFiscal.status}">PROCESSANDO</span></p>
+                    <p th:if="${notaFiscal.numero != null}"
+                       th:text="${'Número ' + notaFiscal.numero + ' · série ' + notaFiscal.serie}">Número 1 · série 1</p>
+                    <p th:if="${notaFiscal.chaveAcesso != null}" class="text-xs text-gray-500 break-all"
+                       th:text="${'Chave ' + notaFiscal.chaveAcesso}"></p>
+                    <p th:if="${notaFiscal.motivoRejeicao != null}" class="text-red-600"
+                       th:text="${'Rejeitada (' + notaFiscal.codigoRejeicao + '): ' + notaFiscal.motivoRejeicao}"></p>
+                    <p th:if="${notaFiscal.chaveAcesso != null and !notaFiscal.xmlGuardado}" class="text-xs text-amber-700">
+                        XML ainda não guardado: consulte de novo.</p>
+                    <form th:if="${podeConsultarNota}" sec:authorize="hasRole('PEDIDO_WRITE')"
+                          th:action="@{/web/pedidos/{id}/nota-fiscal/consultar(id=${pedido.id})}" method="post">
+                        <button type="submit" class="px-3 py-1.5 border border-gray-300 rounded-lg hover:bg-gray-50">
+                            Consultar situação</button>
+                    </form>
+                </th:block>
+            </div>
+
             <!-- Simulador de eventos (só com APP_SIMULADOR_EVENTOS=true) -->
             <div th:if="${@environment.getProperty('app.simulador-eventos.enabled') == 'true'}" class="bg-amber-50 border border-amber-300 rounded-2xl p-6 text-sm space-y-2">
                 <h2 class="font-bold text-amber-800">Simulador de eventos (teste)</h2>

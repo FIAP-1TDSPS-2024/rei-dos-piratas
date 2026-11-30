@@ -3,6 +3,7 @@ package br.com.fiap.rei_dos_piratas.application.service.impl;
 import br.com.fiap.rei_dos_piratas.application.service.CartaoService;
 import br.com.fiap.rei_dos_piratas.application.service.ClienteService;
 import br.com.fiap.rei_dos_piratas.application.service.EmissaoNotaFiscalService;
+import br.com.fiap.rei_dos_piratas.application.service.NotaFiscalService;
 import br.com.fiap.rei_dos_piratas.application.service.EnderecoService;
 import br.com.fiap.rei_dos_piratas.application.service.EstornoPagamentoService;
 import br.com.fiap.rei_dos_piratas.application.service.FreteService;
@@ -66,12 +67,14 @@ public class PedidoServiceImpl implements PedidoService {
     private final ExecutorTransacional executorTransacional;
     private final EstornoPagamentoService estornoPagamentoService;
     private final EmissaoNotaFiscalService emissaoNotaFiscalService;
+    private final NotaFiscalService notaFiscalService;
 
     public PedidoServiceImpl(PedidoRepository repository, ProdutoRepository produtoRepository, EnderecoService enderecoService, DadosEmpresaRepository dadosEmpresaRepository, FreteService freteService, GatewayFrete gatewayFrete, ClienteService clienteService, GatewayPagamento gatewayPagamento, UsuarioAtualService usuarioAtual,
                              CartaoService cartaoService, RegraParcelamento regraParcelamento, RegraBoleto regraBoleto,
                              ExecutorTransacional executorTransacional, EstornoPagamentoService estornoPagamentoService,
-                             EmissaoNotaFiscalService emissaoNotaFiscalService) {
+                             EmissaoNotaFiscalService emissaoNotaFiscalService, NotaFiscalService notaFiscalService) {
         this.emissaoNotaFiscalService = emissaoNotaFiscalService;
+        this.notaFiscalService = notaFiscalService;
         this.cartaoService = cartaoService;
         this.regraParcelamento = regraParcelamento;
         this.regraBoleto = regraBoleto;
@@ -349,8 +352,9 @@ public class PedidoServiceImpl implements PedidoService {
     }
 
     /**
-     * Libera o pedido pago para envio: cria o frete e solicita a nota de venda. Só é chamado pelo evento de
-     * pagamento, dentro da transação dele (por isso não tem {@code @Transactional} próprio).
+     * Libera o pedido pago para envio e solicita a nota de venda. O envio no Melhor Envio só é criado no
+     * {@link #organizarPedidosParaEnvio}, com a nota autorizada. Só é chamado pelo evento de pagamento, dentro da
+     * transação dele (por isso não tem {@code @Transactional} próprio).
      */
     private void pagarPedido(Long id) {
         log.info("Iniciando pagamento do pedido ID={}", id);
@@ -362,24 +366,19 @@ public class PedidoServiceImpl implements PedidoService {
                 // Gravada junto com o pagamento; o envio ao emissor é feito depois do commit
                 pedido.setNotaFiscal(NotaFiscal.venda(id));
             }
-            log.debug("Status do pedido ID={} atualizado para PREPARANDO_ENVIO, criando pedido de frete na API", id);
-
-            SolicitacaoEnvio solicitacao = SolicitacaoEnvio.para(
-                    pedido, this.enderecoService.getEnderecoEmpresa(), this.dadosEmpresaRepository.get());
-            EnvioCriado envio = this.gatewayFrete.criarEnvio(solicitacao);
-            log.info("Pedido de frete criado com sucesso — pedidoFrete UUID={}, previsão de entrega em {} dias",
-                    envio.id(), envio.prazoMaximoDias());
-
-            pedido = this.enriquecerPedidoPorFrete(pedido, envio);
-            Pedido pedidoAtualizado = this.repository.update(pedido);
-            log.info("Pedido ID={} pago e enriquecido com dados de frete com sucesso", id);
+            this.repository.update(pedido);
+            log.info("Pedido ID={} pago e liberado para envio (PREPARANDO_ENVIO)", id);
         } else {
             log.warn("Tentativa de pagamento rejeitada: pedido ID={} está no status={}, esperado={}",
                     id, pedido.getStatus(), StatusEnum.AGUARDANDO_PAGAMENTO);
         }
     }
 
-    @Transactional
+    /**
+     * Cria no Melhor Envio o envio dos pedidos que ainda não têm (com a chave da NF-e de venda autorizada, exigida
+     * no envio comercial) e compra os envios. Só organiza se todos os pedidos tiverem nota autorizada. As chamadas
+     * ao fornecedor ficam fora de transação; cada envio criado é gravado numa transação própria, que relê o pedido.
+     */
     @Override
     public String organizarPedidosParaEnvio(List<Long> pedidos) {
         log.info("Iniciando organização de {} pedido(s) para envio: IDs={}", pedidos.size(), pedidos);
@@ -391,14 +390,22 @@ public class PedidoServiceImpl implements PedidoService {
             throw new ResourceNotFoundException("Nenhum pedido encontrado com status PREPARANDO_ENVIO na lista passada");
         }
 
-        log.debug("{} pedido(s) elegível(is) para organização encontrado(s)", pedidosParaOrganizacao.size());
-
-        List<UUID> pedidosFrete = pedidosParaOrganizacao
-                .stream()
-                .map(Pedido::getPedidoFrete)
+        List<Long> semNotaAutorizada = pedidosParaOrganizacao.stream()
+                .filter(pedido -> pedido.getNotaFiscal() == null || !pedido.getNotaFiscal().autorizada())
+                .map(Pedido::getId)
                 .toList();
+        if (!semNotaAutorizada.isEmpty()) {
+            log.warn("Organização recusada: pedidos sem nota fiscal autorizada IDs={}", semNotaAutorizada);
+            throw new RegraDeNegocioException("Pedido(s) sem nota fiscal autorizada: " + semNotaAutorizada
+                    + ". Consulte a situação da nota antes de organizar o envio.");
+        }
 
-        log.debug("Enviando {} UUID(s) de pedido de frete para API de organização: {}", pedidosFrete.size(), pedidosFrete);
+        List<UUID> pedidosFrete = new ArrayList<>();
+        for (Pedido pedido : pedidosParaOrganizacao) {
+            pedidosFrete.add(pedido.getPedidoFrete() != null ? pedido.getPedidoFrete() : this.criarEnvio(pedido));
+        }
+
+        log.debug("Comprando {} envio(s) no fornecedor de frete", pedidosFrete.size());
         ResultadoCompraEnvios compra = this.gatewayFrete.comprarEnvios(pedidosFrete);
         if (!compra.sucesso()) {
             log.warn("Compra dos fretes recusada pelo fornecedor: {}", compra.mensagemErro());
@@ -406,9 +413,30 @@ public class PedidoServiceImpl implements PedidoService {
         }
 
         List<Long> idsParaAtualizar = pedidosParaOrganizacao.stream().map(Pedido::getId).toList();
-        this.repository.updateStatusBatch(idsParaAtualizar, StatusEnum.AGUARDANDO_GERACAO_ETIQUETA);
+        this.executorTransacional.emTransacaoSemRetorno(
+                () -> this.repository.updateStatusBatch(idsParaAtualizar, StatusEnum.AGUARDANDO_GERACAO_ETIQUETA));
         log.info("Fretes organizados para pedidos IDs={}", idsParaAtualizar);
         return null;
+    }
+
+    /** Cria o envio (fora de transação) e grava os dados dele no pedido relido. */
+    private UUID criarEnvio(Pedido pedido) {
+        SolicitacaoEnvio solicitacao = SolicitacaoEnvio.para(
+                pedido, this.enderecoService.getEnderecoEmpresa(), this.dadosEmpresaRepository.get());
+        EnvioCriado envio = this.gatewayFrete.criarEnvio(solicitacao);
+        log.info("Envio criado para o pedido ID={} — pedidoFrete UUID={}, previsão de entrega em {} dias",
+                pedido.getId(), envio.id(), envio.prazoMaximoDias());
+
+        this.executorTransacional.emTransacaoSemRetorno(() -> {
+            Pedido atual = this.findById(pedido.getId());
+            if (atual.getPedidoFrete() == null) {
+                this.enriquecerPedidoPorFrete(atual, envio);
+            } else {
+                // Outro "organizar" gravou antes: o envio criado agora sobra no carrinho e expira em 7 dias
+                log.warn("Pedido ID={} já tinha envio {}; envio {} não usado", atual.getId(), atual.getPedidoFrete(), envio.id());
+            }
+        });
+        return envio.id();
     }
 
     @Override
@@ -624,11 +652,15 @@ public class PedidoServiceImpl implements PedidoService {
                 || pagamento.getStatus() == StatusPagamentoEnum.RECEBIDO);
         if (pago) {
             log.info("Pedido ID={} já pago — cancelando com estorno do valor total", id);
-            return this.estornoPagamentoService.estornar(id, pedidoAtual -> {
+            Pedido cancelado = this.estornoPagamentoService.estornar(id, pedidoAtual -> {
                 this.marcarCancelado(pedidoAtual);
                 return pedidoAtual.getPagamento().solicitarEstorno(
                         OrigemEstornoEnum.CANCELAMENTO, null, pedidoAtual.getPagamento().getValor());
             }, "Cancelamento do pedido " + id);
+            if (pedido.getNotaFiscal() != null && pedido.getNotaFiscal().autorizada()) {
+                this.cancelarNotaDeVenda(id);
+            }
+            return cancelado;
         }
 
         boolean cobrancaPendente = pagamento != null && pagamento.getStatus() == StatusPagamentoEnum.PENDENTE;
@@ -650,6 +682,20 @@ public class PedidoServiceImpl implements PedidoService {
             }
         }
         return pedidoCancelado;
+    }
+
+    /**
+     * A mercadoria não circulou (o pedido não foi enviado): a nota de venda é cancelada no emissor. A falha não
+     * desfaz o cancelamento do pedido nem o estorno: a nota fica autorizada num pedido cancelado, para ação manual
+     * (fora do prazo da SEFAZ o caminho é outro: cancelamento extemporâneo ou nota de devolução).
+     */
+    private void cancelarNotaDeVenda(Long pedidoId) {
+        try {
+            this.notaFiscalService.cancelarNotaDeVenda(pedidoId, NotaFiscal.JUSTIFICATIVA_PEDIDO_CANCELADO);
+        } catch (RegraDeNegocioException | ApiExternaException e) {
+            log.error("[NFE] Nota de venda do pedido cancelado ID={} não foi cancelada ({}): ação manual necessária",
+                    pedidoId, e.getClass().getSimpleName());
+        }
     }
 
     private void marcarCancelado(Pedido pedido) {

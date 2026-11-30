@@ -55,6 +55,7 @@ class PedidoServiceImplTest {
     private ExecutorTransacionalFalso executor;
     private br.com.fiap.rei_dos_piratas.application.service.EstornoPagamentoService estornoPagamentoService;
     private br.com.fiap.rei_dos_piratas.application.service.EmissaoNotaFiscalService emissaoNotaFiscalService;
+    private br.com.fiap.rei_dos_piratas.application.service.NotaFiscalService notaFiscalService;
 
     /** Executa na hora e registra se o trecho está dentro de uma transação. */
     static class ExecutorTransacionalFalso implements ExecutorTransacional {
@@ -95,6 +96,7 @@ class PedidoServiceImplTest {
         this.executor = new ExecutorTransacionalFalso();
         this.estornoPagamentoService = mock(br.com.fiap.rei_dos_piratas.application.service.EstornoPagamentoService.class);
         this.emissaoNotaFiscalService = mock(br.com.fiap.rei_dos_piratas.application.service.EmissaoNotaFiscalService.class);
+        this.notaFiscalService = mock(br.com.fiap.rei_dos_piratas.application.service.NotaFiscalService.class);
         this.pedidoService = servicoComBoletoVencendoEm(3);
     }
 
@@ -102,7 +104,7 @@ class PedidoServiceImplTest {
         RegraParcelamento regraParcelamento = new RegraParcelamento(new BigDecimal("100.00"), 3);
         return new PedidoServiceImpl(pedidoRepository, produtoRepository, enderecoService, dadosEmpresaRepository, freteService, gatewayFrete, clienteService, gatewayPagamento, usuarioAtual,
                 cartaoService, regraParcelamento, new RegraBoleto(diasVencimento), executor, estornoPagamentoService,
-                emissaoNotaFiscalService);
+                emissaoNotaFiscalService, notaFiscalService);
     }
 
     /** Cobrança de boleto criada: id, valor líquido e URL do PDF. */
@@ -667,7 +669,6 @@ class PedidoServiceImplTest {
 
         // Assert
         assertThat(pedido.getStatus()).isEqualTo(StatusEnum.PREPARANDO_ENVIO);
-        assertThat(pedido.getPedidoFrete()).isNotNull();
     }
 
     @Test
@@ -1548,18 +1549,54 @@ class PedidoServiceImplTest {
         Pedido pedido = pedidoDeCartaoAguardandoPagamento(id, 10, 2);
         pedido.setStatus(status);
         pedido.setPedidoFrete(pedidoFrete);
+        pedido.setNotaFiscal(notaAutorizada(id));
+        return pedido;
+    }
+
+    private static final String CHAVE_NFE = "35261145920661000173550010000001231000001234";
+
+    private br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal notaAutorizada(Long pedidoId) {
+        br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal nota =
+                br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal.venda(pedidoId);
+        nota.setIdDocumento("nf_" + pedidoId);
+        nota.aplicarSituacao(new br.com.fiap.rei_dos_piratas.domain.gateway.SituacaoNotaFiscal("nf_" + pedidoId,
+                br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.AUTORIZADA, 123, 1, CHAVE_NFE, "1352600", null, null));
+        return nota;
+    }
+
+    /** Pedido pago, com nota autorizada e ainda sem envio no Melhor Envio. */
+    private Pedido pedidoProntoParaOrganizar(Long id) {
+        Pedido pedido = pedidoDeCartaoAguardandoPagamento(id, 10, 2);
+        pedido.setStatus(StatusEnum.PREPARANDO_ENVIO);
+        pedido.setNotaFiscal(notaAutorizada(id));
+        when(pedidoRepository.findByIdsAndStatus(List.of(id), StatusEnum.PREPARANDO_ENVIO)).thenReturn(List.of(pedido));
+        when(pedidoRepository.findById(id)).thenReturn(pedido);
         return pedido;
     }
 
     @Test
-    void pagamentoConfirmado_DeveEnviarLojaComoRemetenteClienteComoDestinoProdutosEVolume() {
-        // Arrange
+    void pagamentoConfirmado_NaoCriaOEnvioNoMelhorEnvio() {
+        // o envio comercial exige a chave da NF-e, que ainda não existe no pagamento
         Pedido pedido = pedidoDeCartaoAguardandoPagamento(1L, 10, 2);
         when(pedidoRepository.findById(1L)).thenReturn(pedido);
         prepararCriacaoDeFrete();
 
-        // Act
         pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.CONFIRMADA, 1L));
+
+        assertThat(pedido.getStatus()).isEqualTo(StatusEnum.PREPARANDO_ENVIO);
+        assertThat(pedido.getPedidoFrete()).isNull();
+        verify(gatewayFrete, never()).criarEnvio(any());
+    }
+
+    @Test
+    void organizarPedidosParaEnvio_DeveEnviarLojaComoRemetenteClienteComoDestinoProdutosVolumeEChaveDaNota() {
+        // Arrange
+        pedidoProntoParaOrganizar(1L);
+        prepararCriacaoDeFrete();
+        when(gatewayFrete.comprarEnvios(any())).thenReturn(new ResultadoCompraEnvios(null));
+
+        // Act
+        pedidoService.organizarPedidosParaEnvio(List.of(1L));
 
         // Assert
         ArgumentCaptor<SolicitacaoEnvio> captor = ArgumentCaptor.forClass(SolicitacaoEnvio.class);
@@ -1578,13 +1615,86 @@ class PedidoServiceImplTest {
             assertThat(produto.quantidade()).isEqualTo(2);
             assertThat(produto.valorUnitario()).isEqualByComparingTo("100");
         });
-        // < 6 itens: altura = profundidade (0,2 -> 0) x 2 + 3; caixa 16 x 26; peso 0,3 x 2
+        // menos de 6 itens: altura = profundidade (0,2 -> 0) x 2 + 3; caixa 16 x 26; peso 0,3 x 2
         assertThat(envio.volume().altura()).isEqualTo(3);
         assertThat(envio.volume().largura()).isEqualTo(16);
         assertThat(envio.volume().comprimento()).isEqualTo(26);
         assertThat(envio.volume().peso()).isEqualByComparingTo("0.6");
         assertThat(envio.valorSeguro()).isEqualByComparingTo("221.19");
         assertThat(envio.lembrete()).isEqualTo("Entrega do pedido 1");
+        assertThat(envio.chaveNotaFiscal()).isEqualTo(CHAVE_NFE);
+    }
+
+    @Test
+    void organizarPedidosParaEnvio_PedidoSemEnvioGravaOEnvioCriadoECompraEle() {
+        // Arrange
+        Pedido pedido = pedidoProntoParaOrganizar(1L);
+        prepararCriacaoDeFrete();
+        UUID frete = UUID.randomUUID();
+        when(gatewayFrete.criarEnvio(any())).thenReturn(new EnvioCriado(frete, "ORD-1", new BigDecimal("21.19"), 6));
+        when(gatewayFrete.comprarEnvios(List.of(frete))).thenReturn(new ResultadoCompraEnvios(null));
+
+        // Act
+        String mensagem = pedidoService.organizarPedidosParaEnvio(List.of(1L));
+
+        // Assert
+        assertThat(mensagem).isNull();
+        assertThat(pedido.getPedidoFrete()).isEqualTo(frete);
+        assertThat(pedido.getProtocoloEnvio()).isEqualTo("ORD-1");
+        assertThat(pedido.getDataPrevisaoEntrega()).isNotNull();
+        verify(pedidoRepository).updateStatusBatch(List.of(1L), StatusEnum.AGUARDANDO_GERACAO_ETIQUETA);
+    }
+
+    @Test
+    void organizarPedidosParaEnvio_ChamadasAoMelhorEnvioFicamForaDaTransacao() {
+        // Arrange
+        pedidoProntoParaOrganizar(1L);
+        prepararCriacaoDeFrete();
+        boolean[] dentro = {false};
+        when(gatewayFrete.criarEnvio(any())).thenAnswer(inv -> {
+            dentro[0] |= executor.dentroDeTransacao;
+            return new EnvioCriado(UUID.randomUUID(), "ORD-1", new BigDecimal("21.19"), 6);
+        });
+        when(gatewayFrete.comprarEnvios(any())).thenAnswer(inv -> {
+            dentro[0] |= executor.dentroDeTransacao;
+            return new ResultadoCompraEnvios(null);
+        });
+
+        // Act
+        pedidoService.organizarPedidosParaEnvio(List.of(1L));
+
+        // Assert
+        assertThat(dentro[0]).isFalse();
+    }
+
+    @Test
+    void organizarPedidosParaEnvio_PedidoSemNotaAutorizadaNaoCriaEnvioNemCompra() {
+        // Arrange
+        Pedido pedido = pedidoProntoParaOrganizar(1L);
+        pedido.setNotaFiscal(br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal.venda(1L));
+
+        // Act & Assert
+        assertThatThrownBy(() -> pedidoService.organizarPedidosParaEnvio(List.of(1L)))
+                .isInstanceOf(RegraDeNegocioException.class)
+                .hasMessageContaining("1");
+        verify(gatewayFrete, never()).criarEnvio(any());
+        verify(gatewayFrete, never()).comprarEnvios(any());
+    }
+
+    @Test
+    void organizarPedidosParaEnvio_PedidoComEnvioJaCriadoNaoCriaOutro() {
+        // Arrange
+        UUID frete = UUID.randomUUID();
+        when(pedidoRepository.findByIdsAndStatus(List.of(1L), StatusEnum.PREPARANDO_ENVIO))
+                .thenReturn(List.of(pedidoComFrete(1L, StatusEnum.PREPARANDO_ENVIO, frete)));
+        when(gatewayFrete.comprarEnvios(List.of(frete))).thenReturn(new ResultadoCompraEnvios(null));
+
+        // Act
+        pedidoService.organizarPedidosParaEnvio(List.of(1L));
+
+        // Assert
+        verify(gatewayFrete, never()).criarEnvio(any());
+        verify(gatewayFrete).comprarEnvios(List.of(frete));
     }
 
     @Test
@@ -1889,5 +1999,81 @@ class PedidoServiceImplTest {
         pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.VENCIDA, 1L));
 
         verify(emissaoNotaFiscalService, never()).emitirNotaDeVenda(any());
+    }
+
+    // ---- Nota fiscal no cancelamento do pedido ----
+
+    /** Pedido pago e ainda não enviado, com a nota de venda no status informado. */
+    private Pedido pedidoPagoComNota(br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal nota) {
+        Pedido pedido = pedidoParaCancelar(StatusEnum.PREPARANDO_ENVIO, StatusPagamentoEnum.CONFIRMADO, "pay_n");
+        pedido.setNotaFiscal(nota);
+        when(estornoPagamentoService.estornar(eq(1L), any(), any())).thenAnswer(inv -> {
+            java.util.function.Function<Pedido, Estorno> registrar = inv.getArgument(1);
+            registrar.apply(pedido);
+            return pedido;
+        });
+        return pedido;
+    }
+
+    @Test
+    void cancelarPedido_PagoComNotaAutorizadaCancelaANotaForaDaTransacao() {
+        pedidoPagoComNota(notaAutorizada(1L));
+        boolean[] dentroDaTransacao = {true};
+        doAnswer(inv -> {
+            dentroDaTransacao[0] = executor.dentroDeTransacao;
+            return null;
+        }).when(notaFiscalService).cancelarNotaDeVenda(eq(1L), anyString());
+
+        pedidoService.cancelarPedido(1L);
+
+        verify(notaFiscalService).cancelarNotaDeVenda(eq(1L), anyString());
+        assertThat(dentroDaTransacao[0]).isFalse();
+    }
+
+    @Test
+    void cancelarPedido_JustificativaDoCancelamentoDaNotaTemOMinimoDaSefaz() {
+        pedidoPagoComNota(notaAutorizada(1L));
+
+        pedidoService.cancelarPedido(1L);
+
+        ArgumentCaptor<String> justificativa = ArgumentCaptor.forClass(String.class);
+        verify(notaFiscalService).cancelarNotaDeVenda(eq(1L), justificativa.capture());
+        assertThat(justificativa.getValue()).hasSizeGreaterThanOrEqualTo(15);
+    }
+
+    @Test
+    void cancelarPedido_RecusaDoCancelamentoDaNotaNaoImpedeOCancelamentoDoPedido() {
+        pedidoPagoComNota(notaAutorizada(1L));
+        doThrow(new RegraDeNegocioException("Prazo de cancelamento expirado"))
+                .when(notaFiscalService).cancelarNotaDeVenda(eq(1L), anyString());
+
+        Pedido resultado = pedidoService.cancelarPedido(1L);
+
+        assertThat(resultado.getStatus()).isEqualTo(StatusEnum.CANCELADO);
+    }
+
+    @Test
+    void cancelarPedido_EmissorSemRespostaNaoImpedeOCancelamentoDoPedido() {
+        pedidoPagoComNota(notaAutorizada(1L));
+        doThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.NotaFiscalSemRespostaException("sem resposta"))
+                .when(notaFiscalService).cancelarNotaDeVenda(eq(1L), anyString());
+
+        Pedido resultado = pedidoService.cancelarPedido(1L);
+
+        assertThat(resultado.getStatus()).isEqualTo(StatusEnum.CANCELADO);
+    }
+
+    @Test
+    void cancelarPedido_NotaAindaNaoAutorizadaNaoECanceladaAgora() {
+        // em processamento: a consulta cancela a nota quando a autorização chegar
+        br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal emProcessamento =
+                br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal.venda(1L);
+        emProcessamento.setIdDocumento("nf_1");
+        emProcessamento.setStatus(br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.PROCESSANDO);
+        pedidoPagoComNota(emProcessamento);
+
+        pedidoService.cancelarPedido(1L);
+
+        verify(notaFiscalService, never()).cancelarNotaDeVenda(any(), any());
     }
 }

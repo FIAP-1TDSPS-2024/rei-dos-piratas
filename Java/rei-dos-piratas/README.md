@@ -53,6 +53,7 @@ As variáveis de ambiente podem ficar num arquivo `.env`. O `compose.yaml` já o
 | Banco | `DB_URL`, `DB_USER`, `DB_PASSWORD`, `FLYWAY_ENABLED` | `FLYWAY_ENABLED=true` aplica as migrations na subida |
 | JWT | `JWT_SECRET`, `JWT_EXPIRATION` | `JWT_SECRET` é obrigatória: use um valor longo e aleatório. Expiração padrão: 900000 ms |
 | Asaas | `COBRANCA_URL`, `COBRANCA_API_KEY` | Sandbox: `https://api-sandbox.asaas.com` |
+| S3 (notas fiscais) | `S3_BUCKET_NAME_NOTAS_FISCAIS` | Bucket privado do XML autorizado das NF-e (guarda legal). Sem ele, a consulta da nota responde `502` ao tentar guardar o XML |
 | S3 | `S3_BUCKET_NAME_PRODUTOS`, `AWS_REGION` | Bucket das imagens de produto. Sem ele o upload responde `502` ("não configurado"). Credenciais pela cadeia padrão da AWS (IAM role em produção) |
 | ViaCEP | `CEP_URL` | Padrão: `https://viacep.com.br`. Consulta de CEP no cadastro de endereço |
 | Melhor Envio | `ME_URL`, `ME_CLIENT_ID`, `ME_SECRET`, `ME_REDIRECT_URI`, `ME_SERVICE_DEVOLUCAO` | `ME_SERVICE_DEVOLUCAO` é o id do serviço de entrega usado no frete reverso |
@@ -225,13 +226,13 @@ Todas as rotas exigem `ENDERECO_MANAGE`.
 | GET | `/pedidos/{id}/estornos` | `PEDIDO_READ` | Estornos do pedido |
 | POST | `/pedidos` | `PEDIDO_CREATE` | Faz o pedido com PIX, boleto ou cartão (salvo ou novo, parcelado ou à vista) |
 | PUT | `/pedidos/cancelamento/{id}` | `PEDIDO_CANCEL` | Cancela o pedido: estorna se já foi pago, ou cancela a cobrança pendente |
-| PUT | `/pedidos/organizar-pedidos` | `PEDIDO_WRITE` | Compra o frete dos pedidos pagos (corpo: lista de ids) |
+| PUT | `/pedidos/organizar-pedidos` | `PEDIDO_WRITE` | Cria no Melhor Envio o envio dos pedidos pagos, com a chave da NF-e autorizada, e compra o frete (corpo: lista de ids). Pedido sem nota autorizada: nada é feito e a resposta lista os ids |
 | PUT | `/pedidos/gerar-etiquetas` | `PEDIDO_WRITE` | Gera as etiquetas no Melhor Envio |
 | PUT | `/pedidos/imprimir-etiquetas` | `PEDIDO_WRITE` | Devolve o link de impressão das etiquetas |
 
 O status do pedido avança sozinho pelos eventos do Asaas (pagamento) e do Melhor Envio (postagem e entrega). Não há endpoint para marcar pagamento ou envio manualmente.
 
-O campo `nota_fiscal` da resposta traz a chave de acesso da NF-e de venda, só depois de autorizada (antes, `null`). A NF-e de venda é solicitada quando o pagamento é confirmado e enviada à SysVelox logo depois; se o emissor falhar, o pagamento continua válido e a nota é reenviada no próximo evento de pagamento. O resultado da autorização (webhook da SysVelox) ainda não é processado.
+O campo `nota_fiscal` da resposta traz a chave de acesso da NF-e de venda, só depois de autorizada (antes, `null`). A NF-e de venda é solicitada quando o pagamento é confirmado e enviada à SysVelox logo depois; se o emissor falhar, o pagamento continua válido e a nota é reenviada no próximo evento de pagamento. No painel, o detalhe do pedido mostra a situação da nota e o botão "Consultar situação", que consulta a SysVelox e guarda o XML autorizado no S3. O envio só é criado no Melhor Envio quando a nota está autorizada. Cancelar um pedido pago ainda não enviado cancela também a nota (se a SysVelox recusar, por exemplo fora do prazo de 24 h, o pedido continua cancelado e a nota precisa de ação manual). O webhook da SysVelox e o DANFE para o cliente ainda não existem.
 
 ### Devoluções — `/devolucoes`
 

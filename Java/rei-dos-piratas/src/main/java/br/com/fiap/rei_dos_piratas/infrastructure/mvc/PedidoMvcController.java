@@ -2,6 +2,7 @@ package br.com.fiap.rei_dos_piratas.infrastructure.mvc;
 
 import br.com.fiap.rei_dos_piratas.domain.Enum.StatusEnum;
 import br.com.fiap.rei_dos_piratas.domain.entity.Page;
+import br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.ResourceNotFoundException;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.WrongStatusException;
 import br.com.fiap.rei_dos_piratas.interfaces.controller.PedidoController;
@@ -70,6 +71,13 @@ public class PedidoMvcController {
         PedidoOutDto pedido = controller.findById(id);
         model.addAttribute("pedido", pedido);
         model.addAttribute("estornos", controller.listarEstornos(id));
+        var notaFiscal = controller.findNotaFiscal(id);
+        model.addAttribute("notaFiscal", notaFiscal);
+        // Só decide se o botão aparece: nota já enviada ao emissor e ainda sem resultado final
+        model.addAttribute("podeConsultarNota", notaFiscal != null && notaFiscal.status() != null
+                && !java.util.EnumSet.of(br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.SOLICITADA,
+                        br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.REJEITADA,
+                        br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.CANCELADA).contains(notaFiscal.status()));
         // Só decide se o botão aparece; a regra continua no serviço
         model.addAttribute("podeCancelar", pedido.status() == StatusEnum.AGUARDANDO_PAGAMENTO
                 || pedido.status() == StatusEnum.PREPARANDO_ENVIO);
@@ -82,6 +90,21 @@ public class PedidoMvcController {
         try {
             controller.cancelarPedido(id);
             redirectAttrs.addFlashAttribute("successMessage", "Pedido cancelado. Se já estava pago, o estorno foi solicitado.");
+        } catch (RuntimeException e) {
+            redirectAttrs.addFlashAttribute("errorMessage", MensagemWeb.de(e));
+        }
+        return "redirect:/web/pedidos/" + id;
+    }
+
+    /**
+     * Consulta a nota fiscal no emissor: aplica a situação, guarda o XML autorizado e, se o pedido já foi
+     * cancelado, cancela a nota.
+     */
+    @PostMapping("/{id}/nota-fiscal/consultar")
+    public String consultarNotaFiscal(@PathVariable Long id, RedirectAttributes redirectAttrs) {
+        try {
+            var nota = controller.atualizarNotaFiscal(id);
+            redirectAttrs.addFlashAttribute("successMessage", "Situação da nota fiscal: " + nota.status());
         } catch (RuntimeException e) {
             redirectAttrs.addFlashAttribute("errorMessage", MensagemWeb.de(e));
         }
@@ -124,6 +147,10 @@ public class PedidoMvcController {
             }
             redirectAttrs.addFlashAttribute("successMessage", pedidosSelecionados.size() + " pedido(s) organizados com sucesso!");
         } catch (ResourceNotFoundException e) {
+            redirectAttrs.addFlashAttribute("errorMessage", e.getMessage());
+            return "redirect:/web/pedidos/organizar";
+        } catch (RegraDeNegocioException e) {
+            // ex.: pedido sem nota fiscal autorizada
             redirectAttrs.addFlashAttribute("errorMessage", e.getMessage());
             return "redirect:/web/pedidos/organizar";
         } catch (Exception e) {

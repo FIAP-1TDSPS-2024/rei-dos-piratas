@@ -88,4 +88,36 @@ class GatewayUploadArquivoTest {
         assertThatThrownBy(() -> semBucket.existe(KEY)).isInstanceOf(ArmazenamentoArquivoException.class);
         verifyNoInteractions(s3);
     }
+
+    @Test
+    void salvarEnviaOConteudoAoBucketComOContentType() throws Exception {
+        byte[] conteudo = "<nfeProc/>".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+        gateway.salvar("notas-fiscais/2026/nota.xml", conteudo, "application/xml");
+
+        org.mockito.ArgumentCaptor<java.io.InputStream> corpo = org.mockito.ArgumentCaptor.forClass(java.io.InputStream.class);
+        org.mockito.ArgumentCaptor<io.awspring.cloud.s3.ObjectMetadata> metadados =
+                org.mockito.ArgumentCaptor.forClass(io.awspring.cloud.s3.ObjectMetadata.class);
+        verify(s3).upload(eq("bucket-produtos"), eq("notas-fiscais/2026/nota.xml"), corpo.capture(), metadados.capture());
+        assertThat(corpo.getValue().readAllBytes()).isEqualTo(conteudo);
+        assertThat(metadados.getValue().getContentType()).isEqualTo("application/xml");
+    }
+
+    @Test
+    void falhaAoSalvarViraExcecaoDeDominio() {
+        when(s3.upload(any(), any(), any(), any())).thenThrow(SdkClientException.create("timeout"));
+
+        assertThatThrownBy(() -> gateway.salvar("notas-fiscais/2026/nota.xml", new byte[]{1}, "application/xml"))
+                .isInstanceOf(ArmazenamentoArquivoException.class);
+    }
+
+    @Test
+    void mensagemDeIndisponibilidadeUsaADescricaoDoArmazenamento() {
+        GatewayUploadArquivo notas = new GatewayUploadArquivo(s3, "bucket-notas", "notas fiscais", "S3_BUCKET_NAME_NOTAS_FISCAIS");
+        when(s3.objectExists(any(), any())).thenThrow(SdkClientException.create("timeout"));
+
+        assertThatThrownBy(() -> notas.existe("notas-fiscais/2026/nota.xml"))
+                .isInstanceOf(ArmazenamentoArquivoException.class)
+                .hasMessageContaining("notas fiscais");
+    }
 }

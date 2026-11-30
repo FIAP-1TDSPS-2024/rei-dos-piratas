@@ -184,6 +184,10 @@ class PermissoesIntegrationTest {
                         .header(dadosCliente.get("headerName").asText(), dadosCliente.get("token").asText())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"content_type\":\"image/png\"}"))
                 .andExpect(status().isForbidden());
+        // Consulta da nota fiscal no emissor: só funcionário com PEDIDO_WRITE
+        mvc.perform(post("/web/pedidos/1/nota-fiscal/consultar").cookie(cliente, csrfCliente.getCookie("XSRF-TOKEN"))
+                        .header(dadosCliente.get("headerName").asText(), dadosCliente.get("token").asText()))
+                .andExpect(status().isForbidden());
 
         Cookie admin = new Cookie("jwt_token", token);
         var csrfAdmin = mvc.perform(get("/web/auth/csrf").cookie(admin)).andReturn().getResponse();

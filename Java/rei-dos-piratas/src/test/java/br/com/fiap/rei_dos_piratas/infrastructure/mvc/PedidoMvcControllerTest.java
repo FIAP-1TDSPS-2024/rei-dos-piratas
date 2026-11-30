@@ -76,4 +76,60 @@ class PedidoMvcControllerTest {
                 .andExpect(redirectedUrl("/web/pedidos/10"))
                 .andExpect(flash().attribute("errorMessage", "O pedido já foi entregue"));
     }
+
+    @Test
+    void organizarPedidoSemNotaAutorizadaDeveMostrarAMensagem() throws Exception {
+        String mensagem = "Pedido(s) sem nota fiscal autorizada: [10]. Consulte a situação da nota antes de organizar o envio.";
+        when(pedidos.organizarPedidosParaEnvio(List.of(10L)))
+                .thenThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException(mensagem));
+
+        mvc.perform(post("/web/pedidos/organizar").param("pedidosSelecionados", "10"))
+                .andExpect(redirectedUrl("/web/pedidos/organizar"))
+                .andExpect(flash().attribute("errorMessage", mensagem));
+    }
+
+    // ---- nota fiscal ----
+
+    @Test
+    void detalheDeveMostrarASituacaoDaNotaFiscalEOBotaoDeConsulta() throws Exception {
+        when(pedidos.findById(10L)).thenReturn(pedido(StatusEnum.PREPARANDO_ENVIO));
+        when(pedidos.findNotaFiscal(10L)).thenReturn(new br.com.fiap.rei_dos_piratas.interfaces.dto.fiscal.NotaFiscalOutDto(
+                br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.PROCESSANDO, null, null, null, null, null, false));
+
+        mvc.perform(get("/web/pedidos/10"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("PROCESSANDO")))
+                .andExpect(content().string(containsString("/web/pedidos/10/nota-fiscal/consultar")));
+    }
+
+    @Test
+    void detalheDeveMostrarOMotivoDaRejeicaoSemBotaoDeConsulta() throws Exception {
+        when(pedidos.findById(10L)).thenReturn(pedido(StatusEnum.PREPARANDO_ENVIO));
+        when(pedidos.findNotaFiscal(10L)).thenReturn(new br.com.fiap.rei_dos_piratas.interfaces.dto.fiscal.NotaFiscalOutDto(
+                br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.REJEITADA, null, null, null, "778", "NCM inexistente", false));
+
+        mvc.perform(get("/web/pedidos/10"))
+                .andExpect(content().string(containsString("NCM inexistente")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("/web/pedidos/10/nota-fiscal/consultar"))));
+    }
+
+    @Test
+    void consultarNotaFiscalDeveDelegarEVoltarAoDetalheComOStatus() throws Exception {
+        when(pedidos.atualizarNotaFiscal(10L)).thenReturn(new br.com.fiap.rei_dos_piratas.interfaces.dto.fiscal.NotaFiscalOutDto(
+                br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.AUTORIZADA, 123, 1, "3526", null, null, true));
+
+        mvc.perform(post("/web/pedidos/10/nota-fiscal/consultar"))
+                .andExpect(redirectedUrl("/web/pedidos/10"))
+                .andExpect(flash().attribute("successMessage", containsString("AUTORIZADA")));
+    }
+
+    @Test
+    void consultarNotaFiscalComFalhaDoEmissorDeveMostrarAMensagem() throws Exception {
+        when(pedidos.atualizarNotaFiscal(10L)).thenThrow(
+                new br.com.fiap.rei_dos_piratas.domain.exceptions.NotaFiscalSemRespostaException("O emissor de nota fiscal não respondeu."));
+
+        mvc.perform(post("/web/pedidos/10/nota-fiscal/consultar"))
+                .andExpect(redirectedUrl("/web/pedidos/10"))
+                .andExpect(flash().attribute("errorMessage", "O emissor de nota fiscal não respondeu."));
+    }
 }

@@ -194,4 +194,15 @@ class EmissaoNotaFiscalServiceImplTest {
 
         assertThatThrownBy(() -> service.emitirNotaDeVenda(99L)).isInstanceOf(ResourceNotFoundException.class);
     }
+
+    @Test
+    void notaDePedidoCanceladoNaoEEmitida() {
+        Pedido pedido = pedidoPago(10L);
+        pedido.setStatus(br.com.fiap.rei_dos_piratas.domain.Enum.StatusEnum.CANCELADO);
+        when(pedidoRepository.findById(10L)).thenReturn(pedido);
+
+        service.emitirNotaDeVenda(10L);
+
+        verify(gatewayNfe, never()).emitir(any());
+    }
 }

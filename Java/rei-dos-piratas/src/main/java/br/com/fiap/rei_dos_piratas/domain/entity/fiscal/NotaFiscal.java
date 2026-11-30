@@ -3,6 +3,8 @@ package br.com.fiap.rei_dos_piratas.domain.entity.fiscal;
 import br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException;
 import br.com.fiap.rei_dos_piratas.domain.gateway.NotaFiscalAceita;
+import br.com.fiap.rei_dos_piratas.domain.gateway.NotaFiscalCancelada;
+import br.com.fiap.rei_dos_piratas.domain.gateway.SituacaoNotaFiscal;
 import jakarta.validation.constraints.*;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -18,6 +20,12 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 @NoArgsConstructor
 public class NotaFiscal {
+
+    /** Justificativa do cancelamento da nota de pedido cancelado antes do envio (a SEFAZ exige 15+ caracteres). */
+    public static final String JUSTIFICATIVA_PEDIDO_CANCELADO = "Pedido cancelado antes do envio da mercadoria";
+
+    private static final int MAX_CODIGO_REJEICAO = 30;
+    private static final int MAX_MOTIVO_REJEICAO = 500;
 
     private Long id;
 
@@ -115,6 +123,98 @@ public class NotaFiscal {
         if (this.status == StatusNotaFiscalEnum.SOLICITADA && aceite.status() != null) {
             this.status = aceite.status();
         }
+    }
+
+    /**
+     * Aplica a situação informada pelo emissor (consulta ou webhook). Não rebaixa: nota autorizada, rejeitada ou
+     * cancelada não volta a um estado anterior, e autorizada e rejeitada não trocam entre si. Erro é transitório.
+     */
+    public void aplicarSituacao(SituacaoNotaFiscal situacao) {
+        if (this.idDocumento == null) {
+            this.idDocumento = situacao.idDocumento();
+        }
+        StatusNotaFiscalEnum novo = situacao.status();
+        if (novo == null || !avanca(novo)) {
+            return;
+        }
+        this.status = novo;
+        switch (novo) {
+            case AUTORIZADA, CONTINGENCIA -> {
+                this.numero = situacao.numero();
+                this.serie = situacao.serie();
+                this.chaveAcesso = situacao.chaveAcesso();
+                this.protocolo = situacao.protocolo();
+                if (novo == StatusNotaFiscalEnum.AUTORIZADA && this.dataAutorizacao == null) {
+                    this.dataAutorizacao = LocalDateTime.now();
+                }
+            }
+            case REJEITADA -> {
+                this.codigoRejeicao = limitar(situacao.codigoRejeicao(), MAX_CODIGO_REJEICAO);
+                this.motivoRejeicao = limitar(situacao.motivoRejeicao(), MAX_MOTIVO_REJEICAO);
+            }
+            default -> { }
+        }
+    }
+
+    /** Autorizada (ou cancelada depois) e com o XML ainda fora do nosso armazenamento. */
+    public boolean precisaGuardarXml() {
+        boolean comXmlNoEmissor = this.status == StatusNotaFiscalEnum.AUTORIZADA || this.status == StatusNotaFiscalEnum.CANCELADA;
+        return comXmlNoEmissor && this.chaveAcesso != null && this.chaveXml == null;
+    }
+
+    /** Onde o XML autorizado fica no armazenamento: {@code notas-fiscais/<ano>/<chave de acesso>.xml}. */
+    public String chaveArquivoXml() {
+        return "notas-fiscais/" + this.dataSolicitacao.getYear() + "/" + this.chaveAcesso + ".xml";
+    }
+
+    public void registrarXml(String chave) {
+        this.chaveXml = chave;
+    }
+
+    public void exigirCancelavel() {
+        if (!this.autorizada()) {
+            throw new RegraDeNegocioException("Só uma nota fiscal autorizada pode ser cancelada.");
+        }
+    }
+
+    /** Resultado do cancelamento (síncrono); só muda a nota quando o emissor confirma. */
+    public void registrarCancelamento(NotaFiscalCancelada cancelamento) {
+        if (cancelamento.status() == StatusNotaFiscalEnum.CANCELADA) {
+            this.status = StatusNotaFiscalEnum.CANCELADA;
+            if (this.dataCancelamento == null) {
+                this.dataCancelamento = LocalDateTime.now();
+            }
+        }
+    }
+
+    /** O emissor só gera o DANFE depois da autorização (ou em contingência). */
+    public void exigirDanfeDisponivel() {
+        boolean disponivel = this.status == StatusNotaFiscalEnum.AUTORIZADA || this.status == StatusNotaFiscalEnum.CONTINGENCIA;
+        if (!disponivel || this.idDocumento == null) {
+            throw new RegraDeNegocioException("O DANFE fica disponível depois que a nota fiscal é autorizada.");
+        }
+    }
+
+    private boolean avanca(StatusNotaFiscalEnum novo) {
+        int atual = etapa(this.status);
+        int proxima = etapa(novo);
+        boolean transitorio = this.status == StatusNotaFiscalEnum.PROCESSANDO || this.status == StatusNotaFiscalEnum.ERRO;
+        return proxima > atual || (proxima == atual && transitorio);
+    }
+
+    /** Ordem das etapas: o status só anda para frente (erro é transitório, na etapa do processamento). */
+    private static int etapa(StatusNotaFiscalEnum status) {
+        return switch (status) {
+            case SOLICITADA -> 0;
+            case PROCESSANDO, ERRO -> 1;
+            case CONTINGENCIA -> 2;
+            case AUTORIZADA, REJEITADA -> 3;
+            case CANCELADA -> 4;
+        };
+    }
+
+    private static String limitar(String valor, int maximo) {
+        return valor == null || valor.length() <= maximo ? valor : valor.substring(0, maximo);
     }
 
     /** Nota de devolução tem nota original; nota de venda não tem. */

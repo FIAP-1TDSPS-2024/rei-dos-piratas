@@ -72,7 +72,7 @@ Com a SEFAZ da UF fora do ar, a API ativa a contingência sozinha:
 
 - A SysVelox guarda XML e PDF e permite baixá-los, mas **não informa por quanto tempo**. **PENDENTE P-09**.
 - O prazo legal de guarda do XML pelo emitente é tratado na skill `tributacao-brasileira`.
-- **DECISÃO DO PROJETO (proposta):** ao chegar `authorized`, baixar e guardar o XML **no nosso armazenamento**
+- **DECISÃO DO PROJETO (adotada em 2026-11-30, `NotaFiscalService`):** ao chegar `authorized`, baixar e guardar o XML **no nosso armazenamento**
   (ex.: bucket S3 privado, só a chave no banco, como as imagens de produto) junto com `numero`, `serie`,
   `chave_acesso` e `protocolo`. Não depender só da SysVelox para a guarda legal.
 - `autorizados_download_xml` permite incluir o CNPJ/CPF do contador para ele baixar o XML direto na SEFAZ. [S-03] §12

@@ -56,6 +56,8 @@ class PedidoFluxoIntegrationTest {
     @MockBean
     CobrancaAppClient cobranca;
     @MockBean br.com.fiap.rei_dos_piratas.domain.gateway.GatewayNfe nfe;
+    @MockBean io.awspring.cloud.s3.S3Template s3;
+    @Autowired br.com.fiap.rei_dos_piratas.application.service.NotaFiscalService notasFiscais;
     TransactionTemplate tx;
     final UUID ida = UUID.fromString("123e4567-e89b-12d3-a456-426614174010");
     final UUID volta = UUID.fromString("123e4567-e89b-12d3-a456-426614174011");
@@ -153,9 +155,23 @@ class PedidoFluxoIntegrationTest {
     void pagar(Pedido pedido) {
         pedidos.processarEventoCobranca(pedido.getId(), eventoCobranca("PAYMENT_CONFIRMED", pedidos.findById(pedido.getId())));
     }
+    /** A SysVelox autoriza a nota de venda (consulta), com o XML guardado no bucket de notas. */
+    void autorizarNota(Pedido pedido) {
+        when(nfe.consultar(any())).thenAnswer(inv -> new br.com.fiap.rei_dos_piratas.domain.gateway.SituacaoNotaFiscal(
+                inv.getArgument(0), br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.AUTORIZADA,
+                123, 1, "35261145920661000173550010000001231000001234", "135260000000001", null, null));
+        when(nfe.baixarXml(any())).thenReturn("<nfeProc/>".getBytes());
+        notasFiscais.atualizarSituacao(pedido.getId());
+    }
+    /** Pago e com nota autorizada: pronto para o funcionário organizar o envio. */
+    void pagarEAutorizar(Pedido pedido) {
+        pagar(pedido);
+        autorizarNota(pedido);
+    }
     Pedido entregue() throws Exception {
         Pedido pedido = criar();
-        pagar(pedido);
+        pagarEAutorizar(pedido);
+        pedidos.organizarPedidosParaEnvio(List.of(pedido.getId()));
         evento(ida,"order.delivered");
         return pedidos.findById(pedido.getId());
     }
@@ -186,10 +202,13 @@ class PedidoFluxoIntegrationTest {
         assertThat(((Number)valor("SELECT estoque FROM PRODUTOS WHERE id=9601")).intValue()).isEqualTo(97);
         Long itemId = pedidos.findById(criado.getId()).getProdutosAdicionados().getFirst().getId();
         pagar(criado);
-        assertThat(pedidos.findByPedidoFrete(ida)).isPresent();
+        // o envio só entra no Melhor Envio no "organizar", com a nota autorizada
+        assertThat(pedidos.findByPedidoFrete(ida)).isEmpty();
+        autorizarNota(criado);
         funcionarioLogado();
         assertThat(pedidos.findAll(0,10).pageItems()).extracting(Pedido::getId).contains(criado.getId());
         assertThat(pedidos.organizarPedidosParaEnvio(List.of(criado.getId()))).isNull();
+        assertThat(pedidos.findByPedidoFrete(ida)).isPresent();
         assertThat(pedidos.findById(criado.getId()).getStatus()).isEqualTo(StatusEnum.AGUARDANDO_GERACAO_ETIQUETA);
         assertThat(pedidos.gerarEtiquetasParaEnvio(List.of(criado.getId()))).containsKey(criado.getId());
         assertThat(pedidos.findById(criado.getId()).getStatus()).isEqualTo(StatusEnum.AGUARDANDO_POSTAGEM);
@@ -254,7 +273,8 @@ class PedidoFluxoIntegrationTest {
         when(cobranca.estornarCobranca(any(), any())).thenReturn(new EstornoCobrancaResponseDto(
                 "pay", "CONFIRMED", List.of(new EstornoCobrancaResponseDto.Estorno("PENDING", new BigDecimal("98.95"), null))));
         pedidos.cancelarPedido(segundo.getId());
-        assertThat(pedidos.findById(segundo.getId()).getPedidoFrete()).isEqualTo(ida);
+        // cancelado antes do "organizar": nenhum envio foi criado no Melhor Envio
+        assertThat(pedidos.findById(segundo.getId()).getPedidoFrete()).isNull();
         assertThat(((Number)valor("SELECT estoque FROM PRODUTOS WHERE id=9601")).intValue()).isEqualTo(100);
     }
 
@@ -284,20 +304,32 @@ class PedidoFluxoIntegrationTest {
     }
 
     @Test
-    void falhaDeFreteMantemPedidoAguardandoPagamento() {
+    void falhaAoCriarOEnvioNoOrganizarMantemPedidoPreparandoEnvio() {
         var pedido = criar();
-        when(envios.criarEnvio(any())).thenThrow(new IllegalStateException("Frete indisponivel"));
-        assertThatThrownBy(() -> pagar(pedido)).isInstanceOf(IllegalStateException.class);
+        pagarEAutorizar(pedido);
+        when(envios.criarEnvio(any())).thenThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.ApiExternaException("Frete indisponivel"));
+        assertThatThrownBy(() -> pedidos.organizarPedidosParaEnvio(List.of(pedido.getId())))
+                .isInstanceOf(br.com.fiap.rei_dos_piratas.domain.exceptions.ApiExternaException.class);
         var salvo = pedidos.findById(pedido.getId());
-        assertThat(salvo.getStatus()).isEqualTo(StatusEnum.AGUARDANDO_PAGAMENTO);
+        assertThat(salvo.getStatus()).isEqualTo(StatusEnum.PREPARANDO_ENVIO);
         assertThat(salvo.getPedidoFrete()).isNull();
         assertThat(((Number)valor("SELECT estoque FROM PRODUTOS WHERE id=9601")).intValue()).isEqualTo(97);
     }
 
     @Test
+    void organizarPedidoSemNotaAutorizadaNaoCriaEnvio() {
+        var pedido = criar();
+        pagar(pedido);
+        assertThatThrownBy(() -> pedidos.organizarPedidosParaEnvio(List.of(pedido.getId())))
+                .isInstanceOf(br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException.class);
+        assertThat(pedidos.findById(pedido.getId()).getPedidoFrete()).isNull();
+        verify(envios, never()).criarEnvio(any());
+    }
+
+    @Test
     void loteAtualizaSomentePedidosComStatusElegivel() {
         var pago = criar();
-        pagar(pago);
+        pagarEAutorizar(pago);
         var pendente = criar();
         assertThat(pedidos.organizarPedidosParaEnvio(List.of(pago.getId(),pendente.getId()))).isNull();
         assertThat(pedidos.findById(pago.getId()).getStatus()).isEqualTo(StatusEnum.AGUARDANDO_GERACAO_ETIQUETA);
@@ -397,6 +429,28 @@ class PedidoFluxoIntegrationTest {
 
         assertThat(valor("SELECT COUNT(*) FROM NOTAS_FISCAIS WHERE pedido_id="+criado.getId())).isEqualTo(1L);
         assertThat(valor("SELECT id_documento FROM NOTAS_FISCAIS WHERE pedido_id="+criado.getId())).isEqualTo("nf_fluxo_reenvio");
+    }
+
+    @Test
+    void consultaDaNotaAutorizadaGravaOsDadosEGuardaOXmlNoBucketDeNotas() {
+        Pedido criado = criar();
+        pagar(criado);
+        // a consulta não cria envio: isso fica para o "organizar"
+        String chave = "35261145920661000173550010000001231000001234";
+        when(nfe.consultar(any())).thenAnswer(inv -> new br.com.fiap.rei_dos_piratas.domain.gateway.SituacaoNotaFiscal(
+                inv.getArgument(0), br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.AUTORIZADA,
+                123, 1, chave, "135260000000001", null, null));
+        when(nfe.baixarXml(any())).thenReturn("<nfeProc/>".getBytes());
+
+        notasFiscais.atualizarSituacao(criado.getId());
+
+        String nota = "FROM NOTAS_FISCAIS WHERE pedido_id=" + criado.getId();
+        assertThat(valor("SELECT status " + nota)).isEqualTo("AUTORIZADA");
+        assertThat(valor("SELECT chave_acesso " + nota)).isEqualTo(chave);
+        assertThat((String) valor("SELECT chave_xml " + nota)).endsWith("/" + chave + ".xml");
+        verify(s3).upload(eq("bucket-notas-teste"), org.mockito.ArgumentMatchers.endsWith(chave + ".xml"), any(), any());
+        // o JSON do pedido passa a mostrar a chave de acesso
+        assertThat(pedidos.findById(criado.getId()).getNotaFiscal().autorizada()).isTrue();
     }
 
     /** Evento como chega do Asaas, passando pelo mesmo tradutor do listener. */

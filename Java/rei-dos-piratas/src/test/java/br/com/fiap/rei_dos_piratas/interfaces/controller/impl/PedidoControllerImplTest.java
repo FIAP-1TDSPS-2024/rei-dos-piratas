@@ -35,6 +35,7 @@ class PedidoControllerImplTest {
     private EnderecoService enderecoService;
     private PedidoController pedidoController;
     private UsuarioAtualService usuarioAtual;
+    private br.com.fiap.rei_dos_piratas.application.service.NotaFiscalService notaFiscalService;
 
     @BeforeEach
     void setUp() {
@@ -44,7 +45,9 @@ class PedidoControllerImplTest {
         this.enderecoService = mock(EnderecoService.class);
         this.usuarioAtual = mock(UsuarioAtualService.class);
         when(usuarioAtual.identidade()).thenReturn(new IdentidadeConta(TipoConta.CLIENTE, 1L));
-        this.pedidoController = new PedidoControllerImpl(pedidoService, clienteService, produtoService, enderecoService, usuarioAtual);
+        this.notaFiscalService = mock(br.com.fiap.rei_dos_piratas.application.service.NotaFiscalService.class);
+        this.pedidoController = new PedidoControllerImpl(pedidoService, clienteService, produtoService, enderecoService, usuarioAtual,
+                notaFiscalService);
     }
 
     private Cliente criarCliente() {
@@ -238,5 +241,63 @@ class PedidoControllerImplTest {
         assertThat(boleto.codigoBarras()).isEqualTo("00191234500000221190000001234567890123456789");
         assertThat(boleto.urlBoleto()).isEqualTo("https://sandbox.asaas.com/b/pdf/pay_boleto");
         assertThat(boleto.dataVencimento()).isEqualTo(LocalDate.of(2026, 11, 2));
+    }
+
+    // ---- nota fiscal ----
+
+    private br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal notaRejeitada() {
+        br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal nota =
+                br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal.venda(10L);
+        nota.setIdDocumento("nf_10");
+        nota.aplicarSituacao(new br.com.fiap.rei_dos_piratas.domain.gateway.SituacaoNotaFiscal("nf_10",
+                br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.REJEITADA, null, null, null, null, "778", "NCM inexistente"));
+        return nota;
+    }
+
+    @Test
+    void findNotaFiscalDeveMapearASituacaoDaNota() {
+        Pedido pedido = new Pedido();
+        pedido.setId(10L);
+        pedido.setNotaFiscal(notaRejeitada());
+        when(pedidoService.findById(10L)).thenReturn(pedido);
+
+        var nota = pedidoController.findNotaFiscal(10L);
+
+        assertThat(nota.status()).isEqualTo(br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.REJEITADA);
+        assertThat(nota.codigoRejeicao()).isEqualTo("778");
+        assertThat(nota.motivoRejeicao()).isEqualTo("NCM inexistente");
+        assertThat(nota.xmlGuardado()).isFalse();
+    }
+
+    @Test
+    void findNotaFiscalDePedidoSemNotaDeveSerNulo() {
+        Pedido pedido = new Pedido();
+        pedido.setId(10L);
+        when(pedidoService.findById(10L)).thenReturn(pedido);
+
+        assertThat(pedidoController.findNotaFiscal(10L)).isNull();
+    }
+
+    @Test
+    void atualizarNotaFiscalConfereOAcessoAoPedidoAntesDeConsultar() {
+        Pedido pedido = new Pedido();
+        pedido.setId(10L);
+        pedido.setNotaFiscal(notaRejeitada());
+        when(pedidoService.findById(10L)).thenReturn(pedido);
+
+        pedidoController.atualizarNotaFiscal(10L);
+
+        var ordem = inOrder(pedidoService, notaFiscalService);
+        ordem.verify(pedidoService).findById(10L);
+        ordem.verify(notaFiscalService).atualizarSituacao(10L);
+    }
+
+    @Test
+    void atualizarNotaFiscalSemAcessoNaoConsulta() {
+        when(pedidoService.findById(10L)).thenThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.ResourceNotFoundException("não encontrado"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> pedidoController.atualizarNotaFiscal(10L))
+                .isInstanceOf(br.com.fiap.rei_dos_piratas.domain.exceptions.ResourceNotFoundException.class);
+        verify(notaFiscalService, never()).atualizarSituacao(any());
     }
 }

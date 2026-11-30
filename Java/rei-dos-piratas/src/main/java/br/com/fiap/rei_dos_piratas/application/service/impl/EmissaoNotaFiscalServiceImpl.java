@@ -1,6 +1,7 @@
 package br.com.fiap.rei_dos_piratas.application.service.impl;
 
 import br.com.fiap.rei_dos_piratas.application.service.EmissaoNotaFiscalService;
+import br.com.fiap.rei_dos_piratas.domain.Enum.StatusEnum;
 import br.com.fiap.rei_dos_piratas.domain.entity.Pedido;
 import br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal;
 import br.com.fiap.rei_dos_piratas.domain.entity.fiscal.RegraNotaFiscal;
@@ -56,6 +57,11 @@ public class EmissaoNotaFiscalServiceImpl implements EmissaoNotaFiscalService {
         NotaFiscal nota = pedido.getNotaFiscal();
         if (nota == null || !nota.aguardaEmissao()) {
             log.info("[NFE] Pedido ID={} sem nota de venda aguardando emissão", pedidoId);
+            return null;
+        }
+        if (pedido.getStatus() == StatusEnum.CANCELADO) {
+            // Cancelado antes de a nota chegar ao emissor: não há venda a documentar
+            log.info("[NFE] Pedido ID={} cancelado: nota de venda não será emitida", pedidoId);
             return null;
         }
         String ufLoja = this.dadosEmpresaRepository.get().getStateAbbr();

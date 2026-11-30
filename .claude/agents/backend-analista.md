@@ -44,7 +44,7 @@ Para qualquer trabalho com nota fiscal, use as skills `tributacao-brasileira` (l
 
 **CEP (ViaCEP)** — porta `GatewayCep` (adaptador `external_interface/viacep/GatewayCepViaCep`, contrato em `GatewayCepViaCepTest`); `EnderecoService.save` aplica os dados do CEP (`Endereco.aplicarCep`) e recusa CEP inexistente; falha do ViaCEP vira `ApiExternaException`.
 
-**Frete (Melhor Envio)** — `Volume.para` (dimensões por quantidade), `SolicitacaoEnvio.para`, `SolicitacaoEnvioReverso.para`. Token OAuth no `ProvedorTokenMelhorEnvio` (credenciais `ME_CLIENT_ID/ME_SECRET/ME_REDIRECT_URI` via properties).
+**Frete (Melhor Envio)** — `Volume.para` (dimensões por quantidade), `SolicitacaoEnvio.para` (exige NF-e de venda autorizada e leva a chave; o envio só é criado no `organizarPedidosParaEnvio`, nunca no pagamento), `SolicitacaoEnvioReverso.para`. Regras da API na skill `melhor-envio`. Token OAuth no `ProvedorTokenMelhorEnvio` (credenciais `ME_CLIENT_ID/ME_SECRET/ME_REDIRECT_URI` via properties).
 
 **Banco** — schema só por Flyway (`ddl-auto=validate`); nunca editar migration aplicada; SQL roda em PostgreSQL e H2; enums como texto com `CHECK`; constraints nomeadas; backfill idempotente e separado; remover coluna só depois de copiar e parar de usar. Veja a última `V<n>` antes de propor uma nova.
 

@@ -17,4 +17,7 @@ public interface GatewayArquivo {
 
     /** Se o arquivo da key já foi enviado. */
     boolean existe(String key);
+
+    /** Grava o arquivo na key (substitui se já existir). */
+    void salvar(String key, byte[] conteudo, String contentType);
 }

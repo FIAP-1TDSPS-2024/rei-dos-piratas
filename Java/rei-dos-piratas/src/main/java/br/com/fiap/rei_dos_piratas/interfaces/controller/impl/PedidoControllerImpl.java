@@ -36,7 +36,11 @@ public class PedidoControllerImpl implements PedidoController {
 
     private final UsuarioAtualService usuarioAtual;
 
-    public PedidoControllerImpl(PedidoService service, ClienteService clienteService, ProdutoService produtoService, EnderecoService enderecoService, UsuarioAtualService usuarioAtual) {
+    private final br.com.fiap.rei_dos_piratas.application.service.NotaFiscalService notaFiscalService;
+
+    public PedidoControllerImpl(PedidoService service, ClienteService clienteService, ProdutoService produtoService, EnderecoService enderecoService, UsuarioAtualService usuarioAtual,
+                                br.com.fiap.rei_dos_piratas.application.service.NotaFiscalService notaFiscalService) {
+        this.notaFiscalService = notaFiscalService;
         this.usuarioAtual = usuarioAtual;
         this.service = service;
         this.clienteService = clienteService;
@@ -146,6 +150,20 @@ public class PedidoControllerImpl implements PedidoController {
     @Override
     public List<EstornoOutDto> listarEstornos(Long id) {
         return this.service.listarEstornos(id).stream().map(EstornoDtoMapper::toDto).toList();
+    }
+
+    @Override
+    public br.com.fiap.rei_dos_piratas.interfaces.dto.fiscal.NotaFiscalOutDto findNotaFiscal(Long id) {
+        return br.com.fiap.rei_dos_piratas.interfaces.mapper.fiscal.NotaFiscalDtoMapper.toDto(
+                this.service.findById(id).getNotaFiscal());
+    }
+
+    /** O {@code findById} confere o acesso ao pedido antes de consultar o emissor. */
+    @Override
+    public br.com.fiap.rei_dos_piratas.interfaces.dto.fiscal.NotaFiscalOutDto atualizarNotaFiscal(Long id) {
+        this.service.findById(id);
+        this.notaFiscalService.atualizarSituacao(id);
+        return this.findNotaFiscal(id);
     }
 
     @Override

@@ -25,4 +25,10 @@ public interface PedidoController {
     BoletoOutDto obterBoleto(Long id);
 
     List<EstornoOutDto> listarEstornos(Long id);
+
+    /** Nota fiscal de venda do pedido; nulo se ainda não foi solicitada. */
+    br.com.fiap.rei_dos_piratas.interfaces.dto.fiscal.NotaFiscalOutDto findNotaFiscal(Long id);
+
+    /** Consulta a nota no emissor e devolve a situação atualizada. */
+    br.com.fiap.rei_dos_piratas.interfaces.dto.fiscal.NotaFiscalOutDto atualizarNotaFiscal(Long id);
 }

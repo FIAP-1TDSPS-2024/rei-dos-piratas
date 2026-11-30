@@ -38,7 +38,44 @@ class SolicitacaoEnvioTest {
         Pedido pedido = new Pedido(cliente, entrega, new ArrayList<>(List.of(new ItemProdutoPedido(produto, 2))), 3L, TipoPagamentoEnum.PIX);
         pedido.setId(10L);
         pedido.setValorTotal(new BigDecimal("121.80"));
+        // envio comercial: só sai com a nota fiscal de venda autorizada
+        pedido.setNotaFiscal(notaAutorizada());
         return pedido;
+    }
+
+    private static final String CHAVE_NFE = "35261145920661000173550010000001231000001234";
+
+    private br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal notaAutorizada() {
+        br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal nota =
+                br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal.venda(10L);
+        nota.setIdDocumento("nf_123");
+        nota.aplicarSituacao(new SituacaoNotaFiscal("nf_123",
+                br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.AUTORIZADA, 123, 1, CHAVE_NFE, "1352600", null, null));
+        return nota;
+    }
+
+    @Test
+    void deveLevarAChaveDaNotaFiscalDeVendaAutorizada() {
+        assertThat(SolicitacaoEnvio.para(pedido(), enderecoLoja, loja).chaveNotaFiscal()).isEqualTo(CHAVE_NFE);
+    }
+
+    @Test
+    void pedidoSemNotaFiscalAutorizadaNaoGeraEnvio() {
+        Pedido semNotaAutorizada = pedido();
+        semNotaAutorizada.setNotaFiscal(br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal.venda(10L));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> SolicitacaoEnvio.para(semNotaAutorizada, enderecoLoja, loja))
+                .isInstanceOf(br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException.class)
+                .hasMessageContaining("nota fiscal");
+    }
+
+    @Test
+    void pedidoSemNotaFiscalNaoGeraEnvio() {
+        Pedido semNota = pedido();
+        semNota.setNotaFiscal(null);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> SolicitacaoEnvio.para(semNota, enderecoLoja, loja))
+                .isInstanceOf(br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException.class);
     }
 
     @Test

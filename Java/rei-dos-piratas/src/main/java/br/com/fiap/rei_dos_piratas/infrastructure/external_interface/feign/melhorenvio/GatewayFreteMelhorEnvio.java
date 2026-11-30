@@ -56,7 +56,7 @@ public class GatewayFreteMelhorEnvio implements GatewayFrete {
                         .toList(),
                 List.of(new VolumeFreteDto(volume.altura(), volume.largura(), volume.comprimento(), volume.peso())),
                 new FreteOptionsDto(solicitacao.plataforma(), solicitacao.lembrete(), solicitacao.valorSeguro(),
-                        false, false, false, false, null));
+                        false, false, false, false, new InvoiceDto(solicitacao.chaveNotaFiscal())));
 
         PedidoFreteResponseDto resposta = chamar("criar o pedido de frete", () -> this.api.criarPedidoFrete(requisicao));
         log.info("[MELHOR-ENVIO] Envio criado — ID={}", resposta.id());

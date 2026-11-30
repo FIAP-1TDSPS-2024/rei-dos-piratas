@@ -23,7 +23,7 @@
 
 Depois do `PAYMENT_CONFIRMED` (pagamento confirmado) e **antes** de comprar a etiqueta: a etiqueta do Melhor Envio
 usa a chave da nota (o adaptador de frete já tem um `InvoiceDto`, e o `Pedido` tem o campo `notaFiscal`).
-> DECISÃO DO PROJETO (proposta) · confirmar o fluxo com o dono do produto
+> DECISÃO DO PROJETO (adotada em 2026-11-30): o envio só entra no carrinho do Melhor Envio no `organizarPedidosParaEnvio`, com a nota autorizada (skill `melhor-envio`).
 
 ## Campo a campo
 

@@ -171,7 +171,20 @@ class GatewayFreteMelhorEnvioTest {
         return new SolicitacaoEnvio(3L, loja, cliente,
                 List.of(new ProdutoEnvio("One Piece Vol. 1", 2, new BigDecimal("45.90"))),
                 new Volume(7, 16, 26, new BigDecimal("0.4")),
-                "Rei dos Piratas", "Entrega do pedido 10", new BigDecimal("121.80"));
+                "Rei dos Piratas", "Entrega do pedido 10", new BigDecimal("121.80"),
+                "35261145920661000173550010000001231000001234");
+    }
+
+    @Test
+    void criarEnvio_EnvioComercialLevaAChaveDaNotaFiscal() throws Exception {
+        melhorEnvio.stubFor(post(urlPathEqualTo("/api/v2/me/cart")).willReturn(okJson("""
+                {"id":"123e4567-e89b-12d3-a456-426614174010","protocol":"ORD-1","price":"21.19","delivery_max":6}""")));
+
+        gateway.criarEnvio(solicitacaoEnvio());
+
+        JsonNode corpo = corpoEnviado();
+        assertThat(corpo.at("/options/invoice/key").asText()).isEqualTo("35261145920661000173550010000001231000001234");
+        assertThat(corpo.at("/options/non_commercial").asBoolean()).isFalse();
     }
 
     @Test

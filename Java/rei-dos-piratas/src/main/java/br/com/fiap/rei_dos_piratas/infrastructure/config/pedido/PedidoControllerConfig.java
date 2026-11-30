@@ -13,7 +13,8 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class PedidoControllerConfig {
     @Bean
-    public PedidoController pedidoController(PedidoService service, ClienteService clienteService, ProdutoService produtoService, EnderecoService enderecoService, UsuarioAtualService usuarioAtual) {
-        return new PedidoControllerImpl(service, clienteService, produtoService, enderecoService, usuarioAtual);
+    public PedidoController pedidoController(PedidoService service, ClienteService clienteService, ProdutoService produtoService, EnderecoService enderecoService, UsuarioAtualService usuarioAtual,
+                                             br.com.fiap.rei_dos_piratas.application.service.NotaFiscalService notaFiscalService) {
+        return new PedidoControllerImpl(service, clienteService, produtoService, enderecoService, usuarioAtual, notaFiscalService);
     }
 }
