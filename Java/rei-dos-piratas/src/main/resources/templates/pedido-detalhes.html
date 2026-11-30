@@ -197,6 +197,15 @@
                        th:text="${'Rejeitada (' + notaFiscal.codigoRejeicao + '): ' + notaFiscal.motivoRejeicao}"></p>
                     <p th:if="${notaFiscal.chaveAcesso != null and !notaFiscal.xmlGuardado}" class="text-xs text-amber-700">
                         XML ainda não guardado: consulte de novo.</p>
+                    <div th:if="${podeCancelarNota}" class="text-red-700">
+                        <p>Pedido cancelado com a nota ainda autorizada: o cancelamento no emissor falhou.</p>
+                        <form sec:authorize="hasRole('PEDIDO_WRITE')"
+                              th:action="@{/web/pedidos/{id}/nota-fiscal/cancelar(id=${pedido.id})}" method="post"
+                              onsubmit="return confirm('Cancelar a nota fiscal no emissor?');">
+                            <button type="submit" class="mt-1 px-3 py-1.5 bg-red-600 text-white rounded-lg hover:bg-red-700">
+                                Tentar cancelar a nota de novo</button>
+                        </form>
+                    </div>
                     <form th:if="${podeConsultarNota}" sec:authorize="hasRole('PEDIDO_WRITE')"
                           th:action="@{/web/pedidos/{id}/nota-fiscal/consultar(id=${pedido.id})}" method="post">
                         <button type="submit" class="px-3 py-1.5 border border-gray-300 rounded-lg hover:bg-gray-50">

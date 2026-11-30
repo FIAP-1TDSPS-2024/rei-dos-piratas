@@ -132,4 +132,57 @@ class PedidoMvcControllerTest {
                 .andExpect(redirectedUrl("/web/pedidos/10"))
                 .andExpect(flash().attribute("errorMessage", "O emissor de nota fiscal não respondeu."));
     }
+
+    // ---- notas a cancelar ----
+
+    @Test
+    void painelDeveDestacarPedidosCanceladosComNotaAutorizada() throws Exception {
+        when(pedidos.findAllByStatus(anyInt(), anyInt(), any())).thenReturn(new br.com.fiap.rei_dos_piratas.domain.entity.Page<>(1, 0, List.of()));
+        when(pedidos.listarPedidosComNotaACancelar()).thenReturn(List.of(pedido(StatusEnum.CANCELADO)));
+
+        mvc.perform(get("/web/pedidos"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("nota fiscal autorizada")))
+                .andExpect(content().string(containsString("/web/pedidos/10")));
+    }
+
+    @Test
+    void detalheDePedidoCanceladoComNotaAutorizadaOfereceNovaTentativa() throws Exception {
+        when(pedidos.findById(10L)).thenReturn(pedido(StatusEnum.CANCELADO));
+        when(pedidos.findNotaFiscal(10L)).thenReturn(new br.com.fiap.rei_dos_piratas.interfaces.dto.fiscal.NotaFiscalOutDto(
+                br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.AUTORIZADA, 123, 1, "3526", null, null, true));
+
+        mvc.perform(get("/web/pedidos/10"))
+                .andExpect(content().string(containsString("/web/pedidos/10/nota-fiscal/cancelar")));
+    }
+
+    @Test
+    void detalheDePedidoAtivoComNotaAutorizadaNaoOfereceCancelarANota() throws Exception {
+        when(pedidos.findById(10L)).thenReturn(pedido(StatusEnum.PREPARANDO_ENVIO));
+        when(pedidos.findNotaFiscal(10L)).thenReturn(new br.com.fiap.rei_dos_piratas.interfaces.dto.fiscal.NotaFiscalOutDto(
+                br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.AUTORIZADA, 123, 1, "3526", null, null, true));
+
+        mvc.perform(get("/web/pedidos/10"))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("/web/pedidos/10/nota-fiscal/cancelar"))));
+    }
+
+    @Test
+    void cancelarNotaFiscalDeveDelegarEVoltarAoDetalhe() throws Exception {
+        when(pedidos.cancelarNotaFiscal(10L)).thenReturn(new br.com.fiap.rei_dos_piratas.interfaces.dto.fiscal.NotaFiscalOutDto(
+                br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.CANCELADA, 123, 1, "3526", null, null, true));
+
+        mvc.perform(post("/web/pedidos/10/nota-fiscal/cancelar"))
+                .andExpect(redirectedUrl("/web/pedidos/10"))
+                .andExpect(flash().attribute("successMessage", containsString("CANCELADA")));
+    }
+
+    @Test
+    void cancelarNotaFiscalRecusadaDeveMostrarAMensagem() throws Exception {
+        when(pedidos.cancelarNotaFiscal(10L)).thenThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException(
+                "Prazo de cancelamento expirado"));
+
+        mvc.perform(post("/web/pedidos/10/nota-fiscal/cancelar"))
+                .andExpect(redirectedUrl("/web/pedidos/10"))
+                .andExpect(flash().attribute("errorMessage", "Prazo de cancelamento expirado"));
+    }
 }

@@ -475,4 +475,51 @@ class ContaClienteMvcControllerTest {
 
         assertThat(paginaDoCheckoutComFrete()).contains("src=\"/assets/bandeiras/desconhecida.svg\"");
     }
+
+    // ---- nota fiscal ----
+
+    private br.com.fiap.rei_dos_piratas.interfaces.dto.fiscal.NotaFiscalOutDto nota(br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum status) {
+        return new br.com.fiap.rei_dos_piratas.interfaces.dto.fiscal.NotaFiscalOutDto(status, 123, 1, "35261145920661000173550010000001231000001234", null, null, true);
+    }
+
+    @Test
+    void pedidoComNotaAutorizadaOfereceODanfe() throws Exception {
+        when(pedidos.findById(10L)).thenReturn(pedido(TipoPagamentoEnum.PIX, StatusEnum.PREPARANDO_ENVIO, StatusPagamentoEnum.RECEBIDO));
+        when(pedidos.findNotaFiscal(10L)).thenReturn(nota(br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.AUTORIZADA));
+
+        mvc.perform(get("/web/conta/pedidos/10"))
+                .andExpect(content().string(containsString("/web/conta/pedidos/10/nota-fiscal/danfe")));
+    }
+
+    @Test
+    void pedidoComNotaEmProcessamentoNaoOfereceODanfe() throws Exception {
+        when(pedidos.findById(10L)).thenReturn(pedido(TipoPagamentoEnum.PIX, StatusEnum.PREPARANDO_ENVIO, StatusPagamentoEnum.RECEBIDO));
+        when(pedidos.findNotaFiscal(10L)).thenReturn(nota(br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.PROCESSANDO));
+
+        mvc.perform(get("/web/conta/pedidos/10"))
+                .andExpect(content().string(not(containsString("/web/conta/pedidos/10/nota-fiscal/danfe"))));
+    }
+
+    @Test
+    void danfeDeveSerBaixadoComoPdf() throws Exception {
+        byte[] pdf = {37, 80, 68, 70};
+        when(pedidos.baixarDanfe(10L)).thenReturn(pdf);
+
+        mvc.perform(get("/web/conta/pedidos/10/nota-fiscal/danfe"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "application/pdf"))
+                .andExpect(header().string("Content-Disposition", containsString("danfe-pedido-10.pdf")))
+                .andExpect(content().bytes(pdf));
+    }
+
+    @Test
+    void falhaAoBaixarODanfeVoltaAoDetalheComAMensagem() throws Exception {
+        when(pedidos.baixarDanfe(10L)).thenThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.NotaFiscalSemRespostaException(
+                "O emissor de nota fiscal não respondeu."));
+
+        mvc.perform(get("/web/conta/pedidos/10/nota-fiscal/danfe"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string("Location", "/web/conta/pedidos/10"))
+                .andExpect(flash().attribute("errorMessage", "O emissor de nota fiscal não respondeu."));
+    }
 }

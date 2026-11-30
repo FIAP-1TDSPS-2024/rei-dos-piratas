@@ -95,6 +95,19 @@ public class NotaFiscalServiceImpl implements NotaFiscalService {
         return this.gatewayNfe.baixarDanfe(nota.getIdDocumento());
     }
 
+    @Override
+    public java.util.List<Pedido> listarPedidosComNotaACancelar() {
+        return this.pedidoRepository.findCanceladosComNotaAutorizada();
+    }
+
+    @Override
+    public void cancelarNotaDePedidoCancelado(Long pedidoId) {
+        if (this.buscarPedido(pedidoId).getStatus() != StatusEnum.CANCELADO) {
+            throw new RegraDeNegocioException("Só a nota de um pedido cancelado pode ser cancelada por aqui.");
+        }
+        this.cancelarNotaDeVenda(pedidoId, NotaFiscal.JUSTIFICATIVA_PEDIDO_CANCELADO);
+    }
+
     /** Id da nota no emissor; nulo se ainda não foi aceita por ele. */
     private String documentoNoEmissor(Long pedidoId) {
         NotaFiscal nota = this.notaDoPedido(pedidoId);

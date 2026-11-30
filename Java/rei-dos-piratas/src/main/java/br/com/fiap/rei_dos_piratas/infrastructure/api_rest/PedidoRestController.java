@@ -94,6 +94,18 @@ public class PedidoRestController {
         return ResponseEntity.ok(this.controller.obterBoleto(id));
     }
 
+    @Operation(summary = "Baixar o DANFE da nota fiscal", description = "PDF (A4) da NF-e de venda do pedido, depois da autorização (só o dono do pedido ou funcionário)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "PDF do DANFE"),
+            @ApiResponse(responseCode = "400", description = "Nota fiscal ainda não autorizada"),
+            @ApiResponse(responseCode = "404", description = "Pedido ou nota fiscal não encontrados"),
+            @ApiResponse(responseCode = "502", description = "Emissor de nota fiscal indisponível")
+    })
+    @GetMapping("/{id}/nota-fiscal/danfe")
+    public ResponseEntity<byte[]> baixarDanfe(@PathVariable("id") Long id) {
+        return DanfeResposta.pdf(id, this.controller.baixarDanfe(id));
+    }
+
     @Operation(summary = "Consultar estornos do pedido", description = "Lista os estornos do pagamento do pedido, com o link de dados bancários no estorno de boleto (só o dono do pedido ou funcionário)")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Estornos retornados (lista vazia se não houver)"),

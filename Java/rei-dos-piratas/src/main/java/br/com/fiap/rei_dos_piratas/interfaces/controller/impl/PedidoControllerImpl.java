@@ -158,6 +158,25 @@ public class PedidoControllerImpl implements PedidoController {
                 this.service.findById(id).getNotaFiscal());
     }
 
+    @Override
+    public byte[] baixarDanfe(Long id) {
+        // findById confere que o pedido é do cliente logado (ou que é funcionário) antes de buscar o PDF
+        this.service.findById(id);
+        return this.notaFiscalService.baixarDanfe(id);
+    }
+
+    @Override
+    public List<PedidoOutDto> listarPedidosComNotaACancelar() {
+        return this.notaFiscalService.listarPedidosComNotaACancelar().stream().map(PedidoDtoMapper::toDto).toList();
+    }
+
+    @Override
+    public br.com.fiap.rei_dos_piratas.interfaces.dto.fiscal.NotaFiscalOutDto cancelarNotaFiscal(Long id) {
+        this.service.findById(id);
+        this.notaFiscalService.cancelarNotaDePedidoCancelado(id);
+        return this.findNotaFiscal(id);
+    }
+
     /** O {@code findById} confere o acesso ao pedido antes de consultar o emissor. */
     @Override
     public br.com.fiap.rei_dos_piratas.interfaces.dto.fiscal.NotaFiscalOutDto atualizarNotaFiscal(Long id) {

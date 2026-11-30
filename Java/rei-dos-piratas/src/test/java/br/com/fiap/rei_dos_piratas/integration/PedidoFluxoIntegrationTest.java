@@ -453,6 +453,28 @@ class PedidoFluxoIntegrationTest {
         assertThat(pedidos.findById(criado.getId()).getNotaFiscal().autorizada()).isTrue();
     }
 
+    @Test
+    void notaQueNaoFoiCanceladaComOPedidoApareceNaListaESaiDepoisDaNovaTentativa() {
+        Pedido criado = criar();
+        pagarEAutorizar(criado);
+        when(cobranca.estornarCobranca(any(), any())).thenReturn(new EstornoCobrancaResponseDto(
+                "pay", "CONFIRMED", List.of(new EstornoCobrancaResponseDto.Estorno("PENDING", new BigDecimal("98.95"), null))));
+        when(nfe.cancelar(any(), any()))
+                .thenThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException("Prazo de cancelamento expirado"))
+                .thenAnswer(inv -> new br.com.fiap.rei_dos_piratas.domain.gateway.NotaFiscalCancelada(
+                        inv.getArgument(0), br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.CANCELADA));
+
+        pedidos.cancelarPedido(criado.getId());
+
+        assertThat(pedidos.findById(criado.getId()).getStatus()).isEqualTo(StatusEnum.CANCELADO);
+        assertThat(notasFiscais.listarPedidosComNotaACancelar()).extracting(Pedido::getId).containsExactly(criado.getId());
+
+        notasFiscais.cancelarNotaDePedidoCancelado(criado.getId());
+
+        assertThat(valor("SELECT status FROM NOTAS_FISCAIS WHERE pedido_id=" + criado.getId())).isEqualTo("CANCELADA");
+        assertThat(notasFiscais.listarPedidosComNotaACancelar()).isEmpty();
+    }
+
     /** Evento como chega do Asaas, passando pelo mesmo tradutor do listener. */
     br.com.fiap.rei_dos_piratas.domain.entity.EventoPagamento traduzir(EventoCobrancaDto evento) {
         return new TradutorEventoAsaas().traduzir(evento).orElseThrow();

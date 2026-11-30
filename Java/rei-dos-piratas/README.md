@@ -223,6 +223,7 @@ Todas as rotas exigem `ENDERECO_MANAGE`.
 | GET | `/pedidos/{id}` | `PEDIDO_READ` | Busca um pedido (o dono ou um funcionário) |
 | GET | `/pedidos/{id}/pix-qrcode` | `PEDIDO_READ` | QR Code e copia-e-cola do PIX |
 | GET | `/pedidos/{id}/boleto` | `PEDIDO_READ` | Linha digitável, código de barras, URL e vencimento do boleto |
+| GET | `/pedidos/{id}/nota-fiscal/danfe` | `PEDIDO_READ` | PDF do DANFE da NF-e de venda, depois da autorização (só o dono do pedido ou funcionário; `400` antes da autorização) |
 | GET | `/pedidos/{id}/estornos` | `PEDIDO_READ` | Estornos do pedido |
 | POST | `/pedidos` | `PEDIDO_CREATE` | Faz o pedido com PIX, boleto ou cartão (salvo ou novo, parcelado ou à vista) |
 | PUT | `/pedidos/cancelamento/{id}` | `PEDIDO_CANCEL` | Cancela o pedido: estorna se já foi pago, ou cancela a cobrança pendente |
@@ -232,7 +233,7 @@ Todas as rotas exigem `ENDERECO_MANAGE`.
 
 O status do pedido avança sozinho pelos eventos do Asaas (pagamento) e do Melhor Envio (postagem e entrega). Não há endpoint para marcar pagamento ou envio manualmente.
 
-O campo `nota_fiscal` da resposta traz a chave de acesso da NF-e de venda, só depois de autorizada (antes, `null`). A NF-e de venda é solicitada quando o pagamento é confirmado e enviada à SysVelox logo depois; se o emissor falhar, o pagamento continua válido e a nota é reenviada no próximo evento de pagamento. No painel, o detalhe do pedido mostra a situação da nota e o botão "Consultar situação", que consulta a SysVelox e guarda o XML autorizado no S3. O envio só é criado no Melhor Envio quando a nota está autorizada. Cancelar um pedido pago ainda não enviado cancela também a nota (se a SysVelox recusar, por exemplo fora do prazo de 24 h, o pedido continua cancelado e a nota precisa de ação manual). O webhook da SysVelox e o DANFE para o cliente ainda não existem.
+O campo `nota_fiscal` da resposta traz a chave de acesso da NF-e de venda, só depois de autorizada (antes, `null`). A NF-e de venda é solicitada quando o pagamento é confirmado e enviada à SysVelox logo depois; se o emissor falhar, o pagamento continua válido e a nota é reenviada no próximo evento de pagamento. No painel, o detalhe do pedido mostra a situação da nota e o botão "Consultar situação", que consulta a SysVelox e guarda o XML autorizado no S3. O envio só é criado no Melhor Envio quando a nota está autorizada. Cancelar um pedido pago ainda não enviado cancela também a nota (se a SysVelox recusar, por exemplo fora do prazo de 24 h, o pedido continua cancelado, aparece em destaque no painel e o detalhe oferece uma nova tentativa). O cliente baixa o DANFE no detalhe do pedido da área do cliente. O webhook da SysVelox ainda não existe.
 
 ### Devoluções — `/devolucoes`
 

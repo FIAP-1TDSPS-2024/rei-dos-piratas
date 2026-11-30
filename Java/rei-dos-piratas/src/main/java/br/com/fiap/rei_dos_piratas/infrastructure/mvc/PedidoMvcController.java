@@ -61,6 +61,7 @@ public class PedidoMvcController {
         model.addAttribute("todosStatus", StatusEnum.values());
         model.addAttribute("pageNumber", pageNumber);
         model.addAttribute("totalPages", page.numberOfPages());
+        model.addAttribute("notasACancelar", controller.listarPedidosComNotaACancelar());
         return "pedidos";
     }
 
@@ -74,6 +75,9 @@ public class PedidoMvcController {
         var notaFiscal = controller.findNotaFiscal(id);
         model.addAttribute("notaFiscal", notaFiscal);
         // Só decide se o botão aparece: nota já enviada ao emissor e ainda sem resultado final
+        // Cancelamento automático da nota falhou: nova tentativa manual
+        model.addAttribute("podeCancelarNota", pedido.status() == StatusEnum.CANCELADO && notaFiscal != null
+                && notaFiscal.status() == br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.AUTORIZADA);
         model.addAttribute("podeConsultarNota", notaFiscal != null && notaFiscal.status() != null
                 && !java.util.EnumSet.of(br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.SOLICITADA,
                         br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.REJEITADA,
@@ -104,6 +108,18 @@ public class PedidoMvcController {
     public String consultarNotaFiscal(@PathVariable Long id, RedirectAttributes redirectAttrs) {
         try {
             var nota = controller.atualizarNotaFiscal(id);
+            redirectAttrs.addFlashAttribute("successMessage", "Situação da nota fiscal: " + nota.status());
+        } catch (RuntimeException e) {
+            redirectAttrs.addFlashAttribute("errorMessage", MensagemWeb.de(e));
+        }
+        return "redirect:/web/pedidos/" + id;
+    }
+
+    /** Nova tentativa de cancelar a nota de um pedido cancelado (o cancelamento automático falhou). */
+    @PostMapping("/{id}/nota-fiscal/cancelar")
+    public String cancelarNotaFiscal(@PathVariable Long id, RedirectAttributes redirectAttrs) {
+        try {
+            var nota = controller.cancelarNotaFiscal(id);
             redirectAttrs.addFlashAttribute("successMessage", "Situação da nota fiscal: " + nota.status());
         } catch (RuntimeException e) {
             redirectAttrs.addFlashAttribute("errorMessage", MensagemWeb.de(e));

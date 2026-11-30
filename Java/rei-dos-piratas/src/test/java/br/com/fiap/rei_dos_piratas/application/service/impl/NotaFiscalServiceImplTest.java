@@ -297,4 +297,35 @@ class NotaFiscalServiceImplTest {
         verify(gatewayNfe, never()).cancelar(any(), any());
         assertThat(pedido.getNotaFiscal().getStatus()).isEqualTo(AUTORIZADA);
     }
+
+    // ---- nova tentativa de cancelar a nota de pedido cancelado ----
+
+    @Test
+    void novaTentativaCancelaANotaDoPedidoCancelado() {
+        notaAutorizada();
+        pedido.setStatus(br.com.fiap.rei_dos_piratas.domain.Enum.StatusEnum.CANCELADO);
+        when(gatewayNfe.cancelar(eq("nf_123"), eq(NotaFiscal.JUSTIFICATIVA_PEDIDO_CANCELADO)))
+                .thenReturn(new NotaFiscalCancelada("nf_123", CANCELADA));
+
+        service.cancelarNotaDePedidoCancelado(10L);
+
+        assertThat(pedido.getNotaFiscal().getStatus()).isEqualTo(CANCELADA);
+    }
+
+    @Test
+    void novaTentativaRecusaPedidoQueNaoFoiCancelado() {
+        notaAutorizada();
+        pedido.setStatus(br.com.fiap.rei_dos_piratas.domain.Enum.StatusEnum.PREPARANDO_ENVIO);
+
+        assertThatThrownBy(() -> service.cancelarNotaDePedidoCancelado(10L)).isInstanceOf(RegraDeNegocioException.class);
+
+        verify(gatewayNfe, never()).cancelar(any(), any());
+    }
+
+    @Test
+    void listaOsPedidosCanceladosComNotaAutorizada() {
+        when(pedidoRepository.findCanceladosComNotaAutorizada()).thenReturn(java.util.List.of(pedido));
+
+        assertThat(service.listarPedidosComNotaACancelar()).containsExactly(pedido);
+    }
 }

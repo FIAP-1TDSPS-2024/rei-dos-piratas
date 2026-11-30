@@ -22,4 +22,7 @@ public interface PedidoRepository {
     // Métodos de batch para otimização de performance
     List<Pedido> findByIdsAndStatus(List<Long> ids, StatusEnum status);
     void updateStatusBatch(List<Long> ids, StatusEnum newStatus);
+
+    /** Pedidos cancelados cuja nota de venda continua autorizada (o cancelamento no emissor falhou). */
+    List<Pedido> findCanceladosComNotaAutorizada();
 }

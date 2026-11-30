@@ -188,6 +188,9 @@ class PermissoesIntegrationTest {
         mvc.perform(post("/web/pedidos/1/nota-fiscal/consultar").cookie(cliente, csrfCliente.getCookie("XSRF-TOKEN"))
                         .header(dadosCliente.get("headerName").asText(), dadosCliente.get("token").asText()))
                 .andExpect(status().isForbidden());
+        mvc.perform(post("/web/pedidos/1/nota-fiscal/cancelar").cookie(cliente, csrfCliente.getCookie("XSRF-TOKEN"))
+                        .header(dadosCliente.get("headerName").asText(), dadosCliente.get("token").asText()))
+                .andExpect(status().isForbidden());
 
         Cookie admin = new Cookie("jwt_token", token);
         var csrfAdmin = mvc.perform(get("/web/auth/csrf").cookie(admin)).andReturn().getResponse();

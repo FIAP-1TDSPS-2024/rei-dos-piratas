@@ -200,12 +200,33 @@ public class ContaClienteMvcController {
         model.addAttribute("pedido", pedido);
         model.addAttribute("estornos", this.pedidos.listarEstornos(id));
         model.addAttribute("devolucoes", devolucoesDoPedido);
+        var notaFiscal = this.pedidos.findNotaFiscal(id);
+        model.addAttribute("danfeDisponivel", notaFiscal != null
+                && (notaFiscal.status() == br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.AUTORIZADA
+                || notaFiscal.status() == br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.CONTINGENCIA));
         // Só decide quais botões aparecem; as regras continuam validadas no serviço
         model.addAttribute("podeCancelar", pedido.status() == StatusEnum.AGUARDANDO_PAGAMENTO
                 || pedido.status() == StatusEnum.PREPARANDO_ENVIO);
         model.addAttribute("podeDevolver", pedido.status() == StatusEnum.ENTREGUE && devolucoesDoPedido.stream()
                 .allMatch(d -> d.status() == StatusDevolucaoEnum.CANCELADO || d.status() == StatusDevolucaoEnum.RETORNADO));
         return "conta/pedido-detalhes";
+    }
+
+    /** PDF do DANFE; a falha volta ao detalhe do pedido com a mensagem (o findById confere o dono do pedido). */
+    @GetMapping("/pedidos/{id}/nota-fiscal/danfe")
+    public org.springframework.http.ResponseEntity<byte[]> danfe(@PathVariable Long id,
+                                                                 jakarta.servlet.http.HttpServletRequest request,
+                                                                 jakarta.servlet.http.HttpServletResponse response) {
+        try {
+            return br.com.fiap.rei_dos_piratas.infrastructure.api_rest.DanfeResposta.pdf(id, this.pedidos.baixarDanfe(id));
+        } catch (RuntimeException e) {
+            String destino = "/web/conta/pedidos/" + id;
+            var flash = org.springframework.web.servlet.support.RequestContextUtils.getOutputFlashMap(request);
+            flash.put("errorMessage", MensagemWeb.de(e));
+            org.springframework.web.servlet.support.RequestContextUtils.saveOutputFlashMap(destino, request, response);
+            return org.springframework.http.ResponseEntity.status(org.springframework.http.HttpStatus.SEE_OTHER)
+                    .location(java.net.URI.create(destino)).build();
+        }
     }
 
     @PostMapping("/pedidos/{id}/cancelar")

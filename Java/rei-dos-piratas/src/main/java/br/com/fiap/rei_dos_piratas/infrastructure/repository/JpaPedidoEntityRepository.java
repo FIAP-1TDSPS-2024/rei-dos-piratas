@@ -22,6 +22,10 @@ public interface JpaPedidoEntityRepository extends JpaRepository<JpaPedidoEntity
     Optional<JpaPedidoEntity> findByPedidoFrete(UUID pedidoFrete);
 
     // Batch operations for performance optimization
+    @Query("SELECT p FROM JpaPedidoEntity p JOIN p.notaFiscal n WHERE p.status = :statusPedido AND n.status = :statusNota ORDER BY p.id")
+    List<JpaPedidoEntity> findByStatusAndNotaFiscalStatus(@Param("statusPedido") StatusEnum statusPedido,
+            @Param("statusNota") br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum statusNota);
+
     @Query("SELECT p FROM JpaPedidoEntity p WHERE p.id IN :ids AND p.status = :status")
     List<JpaPedidoEntity> findByIdsAndStatus(@Param("ids") List<Long> ids, @Param("status") StatusEnum status);
 

@@ -91,6 +91,15 @@ public class PedidoRepositoryImpl implements PedidoRepository {
     }
 
     @Override
+    public List<Pedido> findCanceladosComNotaAutorizada() {
+        return this.repository.findByStatusAndNotaFiscalStatus(StatusEnum.CANCELADO,
+                        br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.AUTORIZADA)
+                .stream()
+                .map(JpaPedidoMapper::toEntity)
+                .toList();
+    }
+
+    @Override
     public List<Pedido> findByIdsAndStatus(List<Long> ids, StatusEnum status) {
         log.debug("[REPO-PEDIDO] findByIdsAndStatus - IDs={}, status={}", ids, status);
         return this.repository.findByIdsAndStatus(ids, status)

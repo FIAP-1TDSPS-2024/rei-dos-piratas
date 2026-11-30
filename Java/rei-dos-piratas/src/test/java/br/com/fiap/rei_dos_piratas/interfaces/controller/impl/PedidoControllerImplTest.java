@@ -300,4 +300,42 @@ class PedidoControllerImplTest {
                 .isInstanceOf(br.com.fiap.rei_dos_piratas.domain.exceptions.ResourceNotFoundException.class);
         verify(notaFiscalService, never()).atualizarSituacao(any());
     }
+
+    @Test
+    void baixarDanfeConfereOAcessoAoPedidoAntesDeBuscar() {
+        Pedido pedido = new Pedido();
+        pedido.setId(10L);
+        when(pedidoService.findById(10L)).thenReturn(pedido);
+        byte[] pdf = {37, 80, 68, 70};
+        when(notaFiscalService.baixarDanfe(10L)).thenReturn(pdf);
+
+        assertThat(pedidoController.baixarDanfe(10L)).isEqualTo(pdf);
+
+        var ordem = inOrder(pedidoService, notaFiscalService);
+        ordem.verify(pedidoService).findById(10L);
+        ordem.verify(notaFiscalService).baixarDanfe(10L);
+    }
+
+    @Test
+    void baixarDanfeDePedidoDeOutroClienteNaoBusca() {
+        when(pedidoService.findById(10L)).thenThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.ResourceNotFoundException("não encontrado"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> pedidoController.baixarDanfe(10L))
+                .isInstanceOf(br.com.fiap.rei_dos_piratas.domain.exceptions.ResourceNotFoundException.class);
+        verify(notaFiscalService, never()).baixarDanfe(any());
+    }
+
+    @Test
+    void cancelarNotaFiscalConfereOAcessoEDelega() {
+        Pedido pedido = new Pedido();
+        pedido.setId(10L);
+        pedido.setNotaFiscal(notaRejeitada());
+        when(pedidoService.findById(10L)).thenReturn(pedido);
+
+        pedidoController.cancelarNotaFiscal(10L);
+
+        var ordem = inOrder(pedidoService, notaFiscalService);
+        ordem.verify(pedidoService).findById(10L);
+        ordem.verify(notaFiscalService).cancelarNotaDePedidoCancelado(10L);
+    }
 }

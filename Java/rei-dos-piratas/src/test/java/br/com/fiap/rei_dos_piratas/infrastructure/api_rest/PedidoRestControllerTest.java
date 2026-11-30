@@ -45,6 +45,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -387,5 +389,30 @@ class PedidoRestControllerTest {
                 .andExpect(jsonPath("$[0].status", is("AGUARDANDO_CLIENTE")))
                 .andExpect(jsonPath("$[0].url_estorno_boleto", is("https://asaas/refund/abc")))
                 .andExpect(jsonPath("$[0].motivo_falha").doesNotExist());
+    }
+
+    @Test
+    @WithMockUser(username = "jonas", roles = {"CLIENT"})
+    void baixarDanfe_DeveDevolverOPdfComoAnexo() throws Exception {
+        byte[] pdf = {37, 80, 68, 70};
+        when(this.pedidoController.baixarDanfe(1L)).thenReturn(pdf);
+
+        this.mockMvc.perform(get("/pedidos/{id}/nota-fiscal/danfe", 1L))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "application/pdf"))
+                .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.containsString("danfe-pedido-1.pdf")))
+                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+                .andExpect(content().bytes(pdf));
+    }
+
+    @Test
+    @WithMockUser(username = "jonas", roles = {"CLIENT"})
+    void baixarDanfe_AntesDaAutorizacaoDeveRetornar400ComAMensagem() throws Exception {
+        when(this.pedidoController.baixarDanfe(1L)).thenThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException(
+                "O DANFE fica disponível depois que a nota fiscal é autorizada."));
+
+        this.mockMvc.perform(get("/pedidos/{id}/nota-fiscal/danfe", 1L))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", is("O DANFE fica disponível depois que a nota fiscal é autorizada.")));
     }
 }

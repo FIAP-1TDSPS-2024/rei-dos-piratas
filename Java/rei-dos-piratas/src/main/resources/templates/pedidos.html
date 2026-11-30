@@ -47,6 +47,19 @@
 
     <div th:replace="~{fragments.html :: flash-messages}"></div>
 
+    <!-- Pedidos cancelados cuja nota fiscal não foi cancelada no emissor -->
+    <div th:unless="${#lists.isEmpty(notasACancelar)}" class="mb-6 bg-red-50 border border-red-300 rounded-xl p-4 text-sm">
+        <p class="font-bold text-red-800">Pedidos cancelados com nota fiscal autorizada</p>
+        <p class="text-red-700 mb-2">O cancelamento da nota no emissor falhou. Abra o pedido e tente de novo; fora do
+            prazo de 24 h da SEFAZ, é preciso ação manual com o contador.</p>
+        <ul class="flex flex-wrap gap-2">
+            <li th:each="p : ${notasACancelar}">
+                <a th:href="@{/web/pedidos/{id}(id=${p.id})}" class="px-3 py-1 bg-white border border-red-300 rounded-lg text-red-800"
+                   th:text="${'Pedido #' + p.id}">Pedido #1</a>
+            </li>
+        </ul>
+    </div>
+
     <div class="flex gap-6">
 
         <!-- Sidebar: status filters -->

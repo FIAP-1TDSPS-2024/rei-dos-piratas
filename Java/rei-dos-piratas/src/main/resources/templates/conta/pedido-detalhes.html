@@ -41,6 +41,8 @@
                   onsubmit="return confirm('Cancelar o pedido? Se já foi pago, o valor será estornado.');">
                 <button type="submit" class="px-4 py-2 bg-red-600 text-white rounded-xl text-sm font-bold">Cancelar pedido</button>
             </form>
+            <a th:if="${danfeDisponivel}" th:href="@{/web/conta/pedidos/{id}/nota-fiscal/danfe(id=${pedido.id})}"
+               class="px-4 py-2 border border-gray-300 rounded-xl text-sm font-bold">Baixar nota fiscal (DANFE)</a>
             <a th:if="${podeDevolver}" th:href="@{/web/conta/pedidos/{id}/devolucao(id=${pedido.id})}"
                class="px-4 py-2 bg-yellow-400 rounded-xl text-sm font-bold">Solicitar devolução</a>
         </div>

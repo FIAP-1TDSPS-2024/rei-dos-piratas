@@ -29,6 +29,15 @@ public interface PedidoController {
     /** Nota fiscal de venda do pedido; nulo se ainda não foi solicitada. */
     br.com.fiap.rei_dos_piratas.interfaces.dto.fiscal.NotaFiscalOutDto findNotaFiscal(Long id);
 
+    /** PDF do DANFE da nota de venda (só o dono do pedido ou funcionário). */
+    byte[] baixarDanfe(Long id);
+
+    /** Pedidos cancelados com a nota de venda ainda autorizada. */
+    List<PedidoOutDto> listarPedidosComNotaACancelar();
+
+    /** Nova tentativa de cancelar a nota de um pedido cancelado; devolve a situação atualizada. */
+    br.com.fiap.rei_dos_piratas.interfaces.dto.fiscal.NotaFiscalOutDto cancelarNotaFiscal(Long id);
+
     /** Consulta a nota no emissor e devolve a situação atualizada. */
     br.com.fiap.rei_dos_piratas.interfaces.dto.fiscal.NotaFiscalOutDto atualizarNotaFiscal(Long id);
 }
