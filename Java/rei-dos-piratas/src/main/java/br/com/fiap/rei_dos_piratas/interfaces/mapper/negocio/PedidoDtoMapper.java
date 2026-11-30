@@ -16,6 +16,13 @@ public class PedidoDtoMapper {
         return new Pedido(cliente, enderecoEntrega, produtos, freteServiceId, tipoPagamento);
     }
 
+    /** O campo nota_fiscal da resposta traz a chave de acesso, só depois da autorização. */
+    private static String chaveDaNotaAutorizada(Pedido pedido) {
+        return pedido.getNotaFiscal() != null && pedido.getNotaFiscal().autorizada()
+                ? pedido.getNotaFiscal().getChaveAcesso()
+                : null;
+    }
+
     public static PedidoOutDto toDto(Pedido pedido) {
         String nomeCliente = pedido.getCliente() != null ? pedido.getCliente().getNomeCompleto() : null;
         String enderecoStr = pedido.getEnderecoEntrega() != null ? pedido.getEnderecoEntrega().toString() : null;
@@ -36,7 +43,7 @@ public class PedidoDtoMapper {
                         .toList(),
                 nomeCliente,
                 enderecoStr,
-                pedido.getNotaFiscal(),
+                chaveDaNotaAutorizada(pedido),
                 pedido.getPedidoFrete(),
                 pedido.getProtocoloEnvio(),
                 pedido.getStatusEnvio(),

@@ -68,4 +68,7 @@ public class JpaDevolucaoEntity {
 
     @Column(length = 500)
     private String trackingUrl;
+
+    @OneToOne(mappedBy = "devolucaoEntity", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    private br.com.fiap.rei_dos_piratas.infrastructure.entity.fiscal.JpaNotaFiscalEntity notaFiscal;
 }

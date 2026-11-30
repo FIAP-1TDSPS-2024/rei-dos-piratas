@@ -2,6 +2,7 @@ package br.com.fiap.rei_dos_piratas.domain.entity;
 
 import br.com.fiap.rei_dos_piratas.domain.Enum.StatusEnum;
 import br.com.fiap.rei_dos_piratas.domain.Enum.TipoPagamentoEnum;
+import br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal;
 import jakarta.validation.constraints.*;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -55,7 +56,9 @@ public class Pedido {
     @NotNull(message = "O pedido deve definir um serviço para entrega")
     private Long servicoEntrega;
 
-    private String notaFiscal;
+    /** Nota fiscal de venda do pedido (a de devolução fica na Devolucao). */
+    @jakarta.validation.Valid
+    private NotaFiscal notaFiscal;
 
     private UUID pedidoFrete;
 
@@ -74,7 +77,7 @@ public class Pedido {
     public Pedido(Long id, LocalDate dataPedido, LocalDate dataEntrega, LocalDate dataPrevisaoEntrega,
                   LocalDate dataCancelamento, BigDecimal valorTotal, BigDecimal valorFrete, StatusEnum status,
                   Cliente cliente, List<ItemProdutoPedido> produtosAdicionados, Endereco enderecoEntrega,
-                  Long servicoEntrega, String notaFiscal, UUID pedidoFrete, String protocoloEnvio,
+                  Long servicoEntrega, NotaFiscal notaFiscal, UUID pedidoFrete, String protocoloEnvio,
                   String statusEnvio, String tracking, String trackingUrl) {
         this(id, dataPedido, dataEntrega, dataPrevisaoEntrega, dataCancelamento, valorTotal, valorFrete, status,
                 cliente, produtosAdicionados, enderecoEntrega, servicoEntrega, notaFiscal, pedidoFrete,

@@ -230,6 +230,8 @@ Todas as rotas exigem `ENDERECO_MANAGE`.
 
 O status do pedido avança sozinho pelos eventos do Asaas (pagamento) e do Melhor Envio (postagem e entrega). Não há endpoint para marcar pagamento ou envio manualmente.
 
+O campo `nota_fiscal` da resposta traz a chave de acesso da NF-e de venda, só depois de autorizada (antes, `null`). A emissão pela SysVelox ainda não está ligada ao fluxo do pedido.
+
 ### Devoluções — `/devolucoes`
 
 | Método | Endpoint | Acesso | Descrição |

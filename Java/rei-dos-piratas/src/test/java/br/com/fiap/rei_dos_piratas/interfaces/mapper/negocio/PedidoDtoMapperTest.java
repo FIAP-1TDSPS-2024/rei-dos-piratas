@@ -1,6 +1,8 @@
 package br.com.fiap.rei_dos_piratas.interfaces.mapper.negocio;
 
+import br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum;
 import br.com.fiap.rei_dos_piratas.domain.Enum.TipoPagamentoEnum;
+import br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal;
 import br.com.fiap.rei_dos_piratas.domain.entity.Pagamento;
 import br.com.fiap.rei_dos_piratas.domain.entity.Pedido;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.PedidoOutDto;
@@ -83,5 +85,34 @@ class PedidoDtoMapperTest {
 
         // Assert
         assertThat(dto.produtosAdicionados()).singleElement().satisfies(item -> assertThat(item.itemPedidoId()).isEqualTo(31L));
+    }
+
+    @Test
+    void notaFiscalDaRespostaEhAChaveDeAcessoDaNotaAutorizada() {
+        // Arrange
+        Pedido pedido = new Pedido(null, null, new ArrayList<>(), 1L, TipoPagamentoEnum.PIX);
+        NotaFiscal nota = NotaFiscal.venda(10L);
+        nota.setStatus(StatusNotaFiscalEnum.AUTORIZADA);
+        nota.setChaveAcesso("35260545920661000173550040000008201880873311");
+        pedido.setNotaFiscal(nota);
+
+        // Act
+        PedidoOutDto dto = PedidoDtoMapper.toDto(pedido);
+
+        // Assert
+        assertThat(dto.notaFiscal()).isEqualTo("35260545920661000173550040000008201880873311");
+    }
+
+    @Test
+    void notaFiscalAindaNaoAutorizadaNaoApareceNaResposta() {
+        // Arrange
+        Pedido pedido = new Pedido(null, null, new ArrayList<>(), 1L, TipoPagamentoEnum.PIX);
+        pedido.setNotaFiscal(NotaFiscal.venda(10L));
+
+        // Act
+        PedidoOutDto dto = PedidoDtoMapper.toDto(pedido);
+
+        // Assert
+        assertThat(dto.notaFiscal()).isNull();
     }
 }

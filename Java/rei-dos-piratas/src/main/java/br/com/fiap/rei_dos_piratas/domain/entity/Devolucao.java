@@ -2,6 +2,7 @@ package br.com.fiap.rei_dos_piratas.domain.entity;
 
 import br.com.fiap.rei_dos_piratas.domain.Enum.StatusDevolucaoEnum;
 import br.com.fiap.rei_dos_piratas.domain.Enum.StatusEnum;
+import br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException;
 import jakarta.validation.constraints.*;
 import lombok.Data;
@@ -71,6 +72,10 @@ public class Devolucao {
     private String tracking;
 
     private String trackingUrl;
+
+    /** Nota fiscal de devolução, que referencia a nota de venda do pedido. */
+    @jakarta.validation.Valid
+    private NotaFiscal notaFiscal;
 
     public Devolucao(Long id,
                      Pedido pedido,

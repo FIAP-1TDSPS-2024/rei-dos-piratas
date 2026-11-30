@@ -3,6 +3,7 @@ package br.com.fiap.rei_dos_piratas.infrastructure.mapper.jpa.negocio;
 import br.com.fiap.rei_dos_piratas.domain.entity.Pedido;
 import br.com.fiap.rei_dos_piratas.infrastructure.entity.negocio.JpaPedidoEntity;
 import br.com.fiap.rei_dos_piratas.infrastructure.mapper.jpa.endereco.JpaEnderecoMapper;
+import br.com.fiap.rei_dos_piratas.infrastructure.mapper.jpa.fiscal.JpaNotaFiscalMapper;
 import br.com.fiap.rei_dos_piratas.infrastructure.mapper.jpa.usuarios.JpaClienteMapper;
 
 public class JpaPedidoMapper {
@@ -26,7 +27,7 @@ public class JpaPedidoMapper {
                         .toList(),
                 JpaEnderecoMapper.toEntity(jpaPedidoEntity.getEnderecoEntrega()),
                 jpaPedidoEntity.getServicoEntrega(),
-                jpaPedidoEntity.getNotaFiscal(),
+                JpaNotaFiscalMapper.toEntity(jpaPedidoEntity.getNotaFiscal()),
                 jpaPedidoEntity.getPedidoFrete(),
                 jpaPedidoEntity.getProtocoloEnvio(),
                 jpaPedidoEntity.getStatusEnvio(),
@@ -57,7 +58,7 @@ public class JpaPedidoMapper {
                         .collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new)),
                 JpaEnderecoMapper.toJpaEntity(pedido.getEnderecoEntrega()),
                 pedido.getServicoEntrega(),
-                pedido.getNotaFiscal(),
+                null,
                 pedido.getPedidoFrete(),
                 pedido.getProtocoloEnvio(),
                 pedido.getStatusEnvio(),
@@ -70,6 +71,7 @@ public class JpaPedidoMapper {
                 .forEach(produtosPedido -> produtosPedido.setPedido(jpaPedido));
 
         jpaPedido.setPagamento(JpaPagamentoMapper.toJpaEntity(pedido.getPagamento(), jpaPedido));
+        jpaPedido.setNotaFiscal(JpaNotaFiscalMapper.toJpaEntity(pedido.getNotaFiscal(), jpaPedido));
 
         return jpaPedido;
     }

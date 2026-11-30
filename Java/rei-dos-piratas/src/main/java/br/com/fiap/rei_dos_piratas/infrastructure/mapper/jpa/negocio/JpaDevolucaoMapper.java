@@ -4,6 +4,7 @@ import br.com.fiap.rei_dos_piratas.domain.entity.Devolucao;
 import br.com.fiap.rei_dos_piratas.infrastructure.entity.negocio.JpaDevolucaoEntity;
 import br.com.fiap.rei_dos_piratas.infrastructure.entity.negocio.JpaMotivoDevolucaoEntity;
 import br.com.fiap.rei_dos_piratas.infrastructure.entity.negocio.JpaPedidoEntity;
+import br.com.fiap.rei_dos_piratas.infrastructure.mapper.jpa.fiscal.JpaNotaFiscalMapper;
 
 import java.util.Collections;
 
@@ -32,6 +33,7 @@ public class JpaDevolucaoMapper {
         devolucao.setStatusEnvio(entity.getStatusEnvio());
         devolucao.setTracking(entity.getTracking());
         devolucao.setTrackingUrl(entity.getTrackingUrl());
+        devolucao.setNotaFiscal(JpaNotaFiscalMapper.toEntity(entity.getNotaFiscal()));
         return devolucao;
     }
 
@@ -62,10 +64,12 @@ public class JpaDevolucaoMapper {
                 devolucao.getProtocoloEnvio(),
                 devolucao.getStatusEnvio(),
                 devolucao.getTracking(),
-                devolucao.getTrackingUrl());
+                devolucao.getTrackingUrl(),
+                null);
 
 
         jpaDevolucao.getItens().forEach(item -> item.setDevolucao(jpaDevolucao));
+        jpaDevolucao.setNotaFiscal(JpaNotaFiscalMapper.toJpaEntity(devolucao.getNotaFiscal(), jpaDevolucao));
         return jpaDevolucao;
     }
 

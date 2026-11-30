@@ -59,7 +59,8 @@ public class JpaPedidoEntity {
 
     private Long servicoEntrega;
 
-    private String notaFiscal;
+    @OneToOne(mappedBy = "pedido", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    private br.com.fiap.rei_dos_piratas.infrastructure.entity.fiscal.JpaNotaFiscalEntity notaFiscal;
 
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(length = 36)

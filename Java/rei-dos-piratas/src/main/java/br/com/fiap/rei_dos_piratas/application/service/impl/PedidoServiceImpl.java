@@ -56,15 +56,18 @@ public class PedidoServiceImpl implements PedidoService {
     private final GatewayPagamento gatewayPagamento;
     private final UsuarioAtualService usuarioAtual;
 
+    private final GatewayNfe gatewayNfe;
+
     private final CartaoService cartaoService;
     private final RegraParcelamento regraParcelamento;
     private final RegraBoleto regraBoleto;
     private final ExecutorTransacional executorTransacional;
     private final EstornoPagamentoService estornoPagamentoService;
 
-    public PedidoServiceImpl(PedidoRepository repository, ProdutoRepository produtoRepository, EnderecoService enderecoService, DadosEmpresaRepository dadosEmpresaRepository, FreteService freteService, GatewayFrete gatewayFrete, ClienteService clienteService, GatewayPagamento gatewayPagamento, UsuarioAtualService usuarioAtual,
+    public PedidoServiceImpl(PedidoRepository repository, ProdutoRepository produtoRepository, EnderecoService enderecoService, DadosEmpresaRepository dadosEmpresaRepository, FreteService freteService, GatewayFrete gatewayFrete, ClienteService clienteService, GatewayPagamento gatewayPagamento, UsuarioAtualService usuarioAtual, GatewayNfe gatewayNfe,
                              CartaoService cartaoService, RegraParcelamento regraParcelamento, RegraBoleto regraBoleto,
                              ExecutorTransacional executorTransacional, EstornoPagamentoService estornoPagamentoService) {
+        this.gatewayNfe = gatewayNfe;
         this.cartaoService = cartaoService;
         this.regraParcelamento = regraParcelamento;
         this.regraBoleto = regraBoleto;
