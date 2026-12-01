@@ -24,6 +24,8 @@ public interface JpaDevolucaoEntityRepository extends JpaRepository<JpaDevolucao
 
     Optional<JpaDevolucaoEntity> findByPedidoFrete(UUID pedidoFrete);
 
+    Optional<JpaDevolucaoEntity> findByNotaFiscal_IdDocumento(String idDocumento);
+
     @Query("SELECT d FROM JpaDevolucaoEntity d WHERE d.id IN :ids AND d.status = :status")
     List<JpaDevolucaoEntity> findByIdsAndStatus(@Param("ids") List<Long> ids, @Param("status") StatusDevolucaoEnum status);
 

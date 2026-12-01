@@ -91,6 +91,11 @@ public class PedidoRepositoryImpl implements PedidoRepository {
     }
 
     @Override
+    public Optional<Pedido> findByIdDocumentoNotaFiscal(String idDocumento) {
+        return this.repository.findByNotaFiscal_IdDocumento(idDocumento).map(JpaPedidoMapper::toEntity);
+    }
+
+    @Override
     public List<Pedido> findCanceladosComNotaAutorizada() {
         return this.repository.findByStatusAndNotaFiscalStatus(StatusEnum.CANCELADO,
                         br.com.fiap.rei_dos_piratas.domain.Enum.StatusNotaFiscalEnum.AUTORIZADA)

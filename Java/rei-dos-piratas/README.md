@@ -61,7 +61,7 @@ As variáveis de ambiente podem ficar num arquivo `.env`. O `compose.yaml` já o
 | Indicadores da NF-e | `NFE_MODALIDADE_FRETE`, `NFE_INDICADOR_PRESENCA` | Padrões provisórios `0` (frete contratado pela loja) e `2` (venda pela internet), até a confirmação do contador |
 | Parcelamento | `PAGAMENTO_PARCELAMENTO_VALOR_MINIMO`, `PAGAMENTO_PARCELAMENTO_MAX_PARCELAS` | Padrões: `100.00` (abaixo disso, só à vista) e `3` parcelas |
 | Boleto | `PAGAMENTO_BOLETO_DIAS_VENCIMENTO` | Padrão: `3` dias corridos |
-| SQS | `SQS_ENABLED`, `SQS_QUEUE_NAME`, `AWS_REGION` | O listener só existe com `SQS_ENABLED=true`. Região padrão: `sa-east-1`. Credenciais pela cadeia padrão da AWS (IAM role em produção). Ajuste fino: `SQS_MAX_CONCURRENT_MESSAGES`, `SQS_MAX_MESSAGES_PER_POLL`, `SQS_POLL_TIMEOUT`, `SQS_VISIBILITY_TIMEOUT` |
+| SQS | `SQS_ENABLED`, `SQS_QUEUE_NAME_COBRANCA`, `SQS_QUEUE_NAME_NFE`, `AWS_REGION` | Filas dos eventos do Asaas e dos eventos de NF-e da SysVelox. Os listeners só existem com `SQS_ENABLED=true`. Região padrão: `sa-east-1`. Credenciais pela cadeia padrão da AWS (IAM role em produção). Ajuste fino: `SQS_MAX_CONCURRENT_MESSAGES`, `SQS_MAX_MESSAGES_PER_POLL`, `SQS_POLL_TIMEOUT`, `SQS_VISIBILITY_TIMEOUT` |
 | Eventos | `EVENTOS_EXTERNOS_LEASE_SEGUNDOS` | Padrão: `300`. Lease que impede processar o mesmo evento em paralelo |
 | Web | `AUTH_COOKIE_SECURE`, `APP_ALLOWED_ORIGINS`, `APP_SIMULADOR_EVENTOS` | Veja [Telas web](#telas-web-thymeleaf) |
 | Datadog RUM | `DD_RUM_CLIENT_TOKEN`, `DD_RUM_APPLICATION_ID` | Opcionais |
@@ -275,7 +275,7 @@ O primeiro administrador vem da migration (`admin@reidospiratas.com.br`). Troque
 | POST | `/rastreio/webhook` | Webhook de rastreio do Melhor Envio, com assinatura HMAC no header `x-me-signature` |
 | GET | `/health` | Health check |
 
-Os eventos de cobrança do **Asaas** não chegam por HTTP: eles entram pela fila **SQS** (`SQS_QUEUE_NAME`).
+Os eventos de cobrança do **Asaas** não chegam por HTTP: eles entram pela fila **SQS** (`SQS_QUEUE_NAME_COBRANCA`). Os eventos de NF-e da **SysVelox** (`nfe.authorized`, `nfe.rejected`, `nfe.cancelled`) também chegam por SQS, na fila `SQS_QUEUE_NAME_NFE`, depois de uma Lambda validar a assinatura do webhook; a nota é atualizada como na consulta do painel.
 
 ---
 

@@ -44,3 +44,11 @@ Registre cada atualização: data, o que mudou, a fonte e quem atualizou. O mais
 ## 2026-11-30 — cancelamento automático
 
 - Cancelamento do pedido não enviado cancela a NF-e autorizada (cláusula décima segunda do Ajuste SINIEF 07/2005: até 24 h e sem circulação). Fora do prazo continua pendente (P-04, P-12 da skill tributária).
+
+## 2026-11-30 — segredo do webhook
+
+- Corrigido `webhooks.md`: o segredo `whsec_…` não é informado no cadastro; a SysVelox o gera e exibe uma única vez, ao criar o webhook (confirmado no painel).
+
+## 2026-11-30 — eventos do webhook processados
+
+- Recepção via Lambda + SQS registrada em `webhooks.md`; consumidor implementado (`EventoNfeListener`, `TradutorEventoSysvelox`, `RastreioNfeService`). As datas do corpo (`authorized_at`, `cancelled_at`) são ignoradas: formato não documentado (P-10).

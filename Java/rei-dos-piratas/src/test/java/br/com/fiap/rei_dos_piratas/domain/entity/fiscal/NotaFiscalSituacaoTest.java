@@ -181,4 +181,16 @@ class NotaFiscalSituacaoTest {
         assertThatCode(() -> notaEm(CONTINGENCIA).exigirDanfeDisponivel()).doesNotThrowAnyException();
         assertThatCode(() -> notaEm(AUTORIZADA).exigirDanfeDisponivel()).doesNotThrowAnyException();
     }
+
+    @Test
+    void cancelamentoInformadoPeloEmissorRegistraADataDoCancelamento() {
+        NotaFiscal nota = notaEm(PROCESSANDO);
+        nota.aplicarSituacao(autorizada());
+
+        nota.aplicarSituacao(situacao(CANCELADA));
+
+        assertThat(nota.getStatus()).isEqualTo(CANCELADA);
+        assertThat(nota.getDataCancelamento()).isNotNull();
+        assertThat(nota.getChaveAcesso()).isEqualTo(CHAVE);
+    }
 }

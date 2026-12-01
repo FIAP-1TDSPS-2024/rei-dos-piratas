@@ -1,5 +1,7 @@
 package br.com.fiap.rei_dos_piratas.application.service;
 
+import br.com.fiap.rei_dos_piratas.domain.entity.fiscal.EventoNfe;
+
 /** Acompanhamento das notas já enviadas ao emissor: situação, guarda do XML, cancelamento e DANFE. */
 public interface NotaFiscalService {
 
@@ -17,6 +19,14 @@ public interface NotaFiscalService {
 
     /** Pedidos cancelados com a nota de venda ainda autorizada: precisam de nova tentativa ou ação manual. */
     java.util.List<br.com.fiap.rei_dos_piratas.domain.entity.Pedido> listarPedidosComNotaACancelar();
+
+    /**
+     * Aplica um evento do emissor (webhook) à nota do pedido ou da devolução com o mesmo id de documento, com a
+     * mesma regra da consulta (status só avança, XML guardado, nota de pedido cancelado é cancelada).
+     *
+     * @return {@code false} se o documento não é de nenhuma nota nossa (evento descartado)
+     */
+    boolean processarEvento(EventoNfe evento);
 
     /** Nova tentativa de cancelar a nota de um pedido já cancelado (o cancelamento automático falhou). */
     void cancelarNotaDePedidoCancelado(Long pedidoId);

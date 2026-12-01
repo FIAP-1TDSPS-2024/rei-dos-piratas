@@ -20,12 +20,22 @@ public class NotaFiscalServiceConfig {
      */
     @Bean
     public NotaFiscalService notaFiscalService(PedidoRepository pedidoRepository,
+                                               br.com.fiap.rei_dos_piratas.domain.repository.DevolucaoRepository devolucaoRepository,
                                                GatewayNfe gatewayNfe,
                                                S3Template s3Template,
                                                @Value("${aws.s3.bucket-name-notas:}") String bucketNotas,
                                                ExecutorTransacional executorTransacional) {
         GatewayUploadArquivo armazenamentoNotas = new GatewayUploadArquivo(
                 s3Template, bucketNotas, "notas fiscais", "S3_BUCKET_NAME_NOTAS_FISCAIS");
-        return new NotaFiscalServiceImpl(pedidoRepository, gatewayNfe, armazenamentoNotas, executorTransacional);
+        return new NotaFiscalServiceImpl(pedidoRepository, devolucaoRepository, gatewayNfe, armazenamentoNotas,
+                executorTransacional);
+    }
+
+    @Bean
+    public br.com.fiap.rei_dos_piratas.application.service.RastreioNfeService rastreioNfeService(
+            NotaFiscalService notaFiscalService,
+            br.com.fiap.rei_dos_piratas.application.service.EventoExternoService eventoExternoService) {
+        return new br.com.fiap.rei_dos_piratas.application.service.impl.RastreioNfeServiceImpl(
+                notaFiscalService, eventoExternoService);
     }
 }

@@ -152,6 +152,12 @@ public class NotaFiscal {
                 this.codigoRejeicao = limitar(situacao.codigoRejeicao(), MAX_CODIGO_REJEICAO);
                 this.motivoRejeicao = limitar(situacao.motivoRejeicao(), MAX_MOTIVO_REJEICAO);
             }
+            case CANCELADA -> {
+                // Cancelamento informado pelo emissor (webhook ou consulta), não só pelo nosso pedido de cancelamento
+                if (this.dataCancelamento == null) {
+                    this.dataCancelamento = LocalDateTime.now();
+                }
+            }
             default -> { }
         }
     }

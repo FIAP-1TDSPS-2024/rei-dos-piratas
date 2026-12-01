@@ -2,11 +2,14 @@ package br.com.fiap.rei_dos_piratas.application.service.impl;
 
 import br.com.fiap.rei_dos_piratas.application.service.NotaFiscalService;
 import br.com.fiap.rei_dos_piratas.domain.Enum.StatusEnum;
+import br.com.fiap.rei_dos_piratas.domain.entity.Devolucao;
 import br.com.fiap.rei_dos_piratas.domain.entity.Pedido;
+import br.com.fiap.rei_dos_piratas.domain.entity.fiscal.EventoNfe;
 import br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.ResourceNotFoundException;
 import br.com.fiap.rei_dos_piratas.domain.gateway.*;
+import br.com.fiap.rei_dos_piratas.domain.repository.DevolucaoRepository;
 import br.com.fiap.rei_dos_piratas.domain.repository.PedidoRepository;
 import lombok.extern.slf4j.Slf4j;
 
@@ -22,13 +25,16 @@ public class NotaFiscalServiceImpl implements NotaFiscalService {
     private static final String TIPO_XML = "application/xml";
 
     private final PedidoRepository pedidoRepository;
+    private final DevolucaoRepository devolucaoRepository;
     private final GatewayNfe gatewayNfe;
     private final GatewayArquivo arquivos;
     private final ExecutorTransacional executorTransacional;
 
-    public NotaFiscalServiceImpl(PedidoRepository pedidoRepository, GatewayNfe gatewayNfe, GatewayArquivo arquivos,
-                                 ExecutorTransacional executorTransacional) {
+    public NotaFiscalServiceImpl(PedidoRepository pedidoRepository,
+                                 DevolucaoRepository devolucaoRepository,
+                                 GatewayNfe gatewayNfe, GatewayArquivo arquivos, ExecutorTransacional executorTransacional) {
         this.pedidoRepository = pedidoRepository;
+        this.devolucaoRepository = devolucaoRepository;
         this.gatewayNfe = gatewayNfe;
         this.arquivos = arquivos;
         this.executorTransacional = executorTransacional;
@@ -44,24 +50,56 @@ public class NotaFiscalServiceImpl implements NotaFiscalService {
 
         SituacaoNotaFiscal situacao = this.gatewayNfe.consultar(idDocumento);
 
-        ProximosPassos passos = this.executorTransacional.emTransacao(() -> this.aplicarSituacao(pedidoId, situacao));
+        ProximosPassos passos = this.executorTransacional.emTransacao(
+                () -> this.aplicarSituacaoNoPedido(this.buscarPedido(pedidoId), situacao));
+        this.concluir(idDocumento, passos);
+    }
 
+    @Override
+    public boolean processarEvento(EventoNfe evento) {
+        String idDocumento = evento.idDocumento();
+        ProximosPassos passos = this.executorTransacional.emTransacao(() -> this.aplicarEvento(evento));
+        if (passos == null) {
+            log.warn("[NFE] Evento {} do documento {} não é de nenhuma nota nossa: descartado",
+                    evento.tipoOriginal(), idDocumento);
+            return false;
+        }
+        this.concluir(idDocumento, passos);
+        return true;
+    }
+
+    /** Nota do pedido ou, se não houver, da devolução com o mesmo id de documento; nulo se não é nossa. */
+    private ProximosPassos aplicarEvento(EventoNfe evento) {
+        var pedido = this.pedidoRepository.findByIdDocumentoNotaFiscal(evento.idDocumento());
+        if (pedido.isPresent()) {
+            return this.aplicarSituacaoNoPedido(pedido.get(), evento.situacao());
+        }
+        return this.devolucaoRepository.findByIdDocumentoNotaFiscal(evento.idDocumento())
+                .map(devolucao -> this.aplicarSituacaoNaDevolucao(devolucao, evento.situacao()))
+                .orElse(null);
+    }
+
+    /** Depois de gravar a situação: guarda o XML e cancela a nota de pedido cancelado, fora de transação. */
+    private void concluir(String idDocumento, ProximosPassos passos) {
         if (passos.chaveXml() != null) {
-            // Falha aqui deixa a nota autorizada sem XML: a próxima consulta tenta guardar de novo
+            // Falha aqui deixa a nota autorizada sem XML: a próxima consulta ou evento tenta guardar de novo
             byte[] xml = this.gatewayNfe.baixarXml(idDocumento);
             this.arquivos.salvar(passos.chaveXml(), xml, TIPO_XML);
-            this.executorTransacional.emTransacaoSemRetorno(() -> this.registrarXml(pedidoId, passos.chaveXml()));
+            this.executorTransacional.emTransacaoSemRetorno(() -> this.registrarXml(passos, passos.chaveXml()));
         }
 
-        if (passos.cancelar()) {
+        if (passos.cancelarNotaDoPedido()) {
             // Autorização chegou depois do cancelamento do pedido: a mercadoria não circulou
-            log.info("[NFE] Nota do pedido cancelado ID={} autorizada: cancelando no emissor", pedidoId);
-            this.cancelarNotaDeVenda(pedidoId, NotaFiscal.JUSTIFICATIVA_PEDIDO_CANCELADO);
+            log.info("[NFE] Nota do pedido cancelado ID={} autorizada: cancelando no emissor", passos.pedidoId());
+            this.cancelarNotaDeVenda(passos.pedidoId(), NotaFiscal.JUSTIFICATIVA_PEDIDO_CANCELADO);
         }
     }
 
-    /** O que fazer depois de aplicar a situação: guardar o XML (chave) e/ou cancelar a nota. */
-    private record ProximosPassos(String chaveXml, boolean cancelar) {}
+    /**
+     * O que fazer depois de aplicar a situação: guardar o XML (chave) e/ou cancelar a nota. A nota é do pedido
+     * ({@code pedidoId}) ou da devolução ({@code devolucaoId}).
+     */
+    private record ProximosPassos(Long pedidoId, Long devolucaoId, String chaveXml, boolean cancelarNotaDoPedido) {}
 
     @Override
     public void cancelarNotaDeVenda(Long pedidoId, String justificativa) {
@@ -114,24 +152,42 @@ public class NotaFiscalServiceImpl implements NotaFiscalService {
         return nota == null ? null : nota.getIdDocumento();
     }
 
-    private ProximosPassos aplicarSituacao(Long pedidoId, SituacaoNotaFiscal situacao) {
-        Pedido pedido = this.buscarPedido(pedidoId);
+    private ProximosPassos aplicarSituacaoNoPedido(Pedido pedido, SituacaoNotaFiscal situacao) {
         NotaFiscal nota = pedido.getNotaFiscal();
         nota.aplicarSituacao(situacao);
         this.pedidoRepository.update(pedido);
-        log.info("[NFE] Situação da nota do pedido ID={} atualizada: status={}", pedidoId, nota.getStatus());
-        return new ProximosPassos(
+        log.info("[NFE] Situação da nota do pedido ID={} atualizada: status={}", pedido.getId(), nota.getStatus());
+        return new ProximosPassos(pedido.getId(), null,
                 nota.precisaGuardarXml() ? nota.chaveArquivoXml() : null,
                 pedido.getStatus() == StatusEnum.CANCELADO && nota.autorizada());
     }
 
-    private void registrarXml(Long pedidoId, String chaveXml) {
-        Pedido pedido = this.buscarPedido(pedidoId);
-        if (pedido.getNotaFiscal().getChaveXml() == null) {
-            pedido.getNotaFiscal().registrarXml(chaveXml);
-            this.pedidoRepository.update(pedido);
+    private ProximosPassos aplicarSituacaoNaDevolucao(Devolucao devolucao, SituacaoNotaFiscal situacao) {
+        NotaFiscal nota = devolucao.getNotaFiscal();
+        nota.aplicarSituacao(situacao);
+        this.devolucaoRepository.update(devolucao);
+        log.info("[NFE] Situação da nota da devolução ID={} atualizada: status={}", devolucao.getId(), nota.getStatus());
+        return new ProximosPassos(null, devolucao.getId(),
+                nota.precisaGuardarXml() ? nota.chaveArquivoXml() : null, false);
+    }
+
+    /** Relê o dono da nota (pedido ou devolução) e grava a chave do XML, se ainda não tiver. */
+    private void registrarXml(ProximosPassos dono, String chaveXml) {
+        if (dono.pedidoId() != null) {
+            Pedido pedido = this.buscarPedido(dono.pedidoId());
+            if (pedido.getNotaFiscal().getChaveXml() == null) {
+                pedido.getNotaFiscal().registrarXml(chaveXml);
+                this.pedidoRepository.update(pedido);
+            }
+            log.info("[NFE] XML da nota do pedido ID={} guardado no armazenamento", dono.pedidoId());
+            return;
         }
-        log.info("[NFE] XML da nota do pedido ID={} guardado no armazenamento", pedidoId);
+        Devolucao devolucao = this.devolucaoRepository.findById(dono.devolucaoId());
+        if (devolucao.getNotaFiscal().getChaveXml() == null) {
+            devolucao.getNotaFiscal().registrarXml(chaveXml);
+            this.devolucaoRepository.update(devolucao);
+        }
+        log.info("[NFE] XML da nota da devolução ID={} guardado no armazenamento", dono.devolucaoId());
     }
 
     private NotaFiscal notaDoPedido(Long pedidoId) {

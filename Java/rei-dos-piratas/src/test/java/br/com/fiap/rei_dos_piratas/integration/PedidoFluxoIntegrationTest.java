@@ -58,6 +58,7 @@ class PedidoFluxoIntegrationTest {
     @MockBean br.com.fiap.rei_dos_piratas.domain.gateway.GatewayNfe nfe;
     @MockBean io.awspring.cloud.s3.S3Template s3;
     @Autowired br.com.fiap.rei_dos_piratas.application.service.NotaFiscalService notasFiscais;
+    @Autowired br.com.fiap.rei_dos_piratas.application.service.RastreioNfeService eventosNfe;
     TransactionTemplate tx;
     final UUID ida = UUID.fromString("123e4567-e89b-12d3-a456-426614174010");
     final UUID volta = UUID.fromString("123e4567-e89b-12d3-a456-426614174011");
@@ -118,6 +119,7 @@ class PedidoFluxoIntegrationTest {
     @AfterEach
     void limpar() {
         banco(() -> {
+            sql("DELETE FROM EVENTOS_EXTERNOS WHERE origem='SYSVELOX'");
             sql("DELETE FROM NOTAS_FISCAIS WHERE pedido_id IN (SELECT id FROM PEDIDOS WHERE cliente_id=9601)");
             sql("DELETE FROM ESTORNOS WHERE pagamento_id IN (SELECT id FROM PAGAMENTOS WHERE pedido_id IN (SELECT id FROM PEDIDOS WHERE cliente_id=9601))");
             sql("DELETE FROM PAGAMENTOS WHERE pedido_id IN (SELECT id FROM PEDIDOS WHERE cliente_id=9601)");
@@ -473,6 +475,32 @@ class PedidoFluxoIntegrationTest {
 
         assertThat(valor("SELECT status FROM NOTAS_FISCAIS WHERE pedido_id=" + criado.getId())).isEqualTo("CANCELADA");
         assertThat(notasFiscais.listarPedidosComNotaACancelar()).isEmpty();
+    }
+
+    @Test
+    void eventoDeAutorizacaoDaSysveloxAutorizaANotaUmaVezSo() {
+        Pedido criado = criar();
+        pagar(criado);
+        String documento = (String) valor("SELECT id_documento FROM NOTAS_FISCAIS WHERE pedido_id=" + criado.getId());
+        String chave = "35261145920661000173550010000001231000001234";
+        when(nfe.baixarXml(any())).thenReturn("<nfeProc/>".getBytes());
+        // Corpo como chega da fila, passando pelo mesmo tradutor do listener
+        var dto = new br.com.fiap.rei_dos_piratas.infrastructure.external_interface.feign.sysvelox.dto.EventoNfeDto(
+                "nfe.authorized", documento, "emp_1", 123, 1, chave, "135260000000001", null, null);
+        var evento = new br.com.fiap.rei_dos_piratas.infrastructure.external_interface.feign.sysvelox.TradutorEventoSysvelox()
+                .traduzir(dto).orElseThrow();
+
+        eventosNfe.processarEvento(evento, "{}");
+        eventosNfe.processarEvento(evento, "{}");
+
+        String nota = "FROM NOTAS_FISCAIS WHERE pedido_id=" + criado.getId();
+        assertThat(valor("SELECT status " + nota)).isEqualTo("AUTORIZADA");
+        assertThat(valor("SELECT chave_acesso " + nota)).isEqualTo(chave);
+        assertThat((String) valor("SELECT chave_xml " + nota)).endsWith(chave + ".xml");
+        assertThat(valor("SELECT COUNT(*) FROM EVENTOS_EXTERNOS WHERE origem='SYSVELOX'")).isEqualTo(1L);
+        assertThat(valor("SELECT status_processamento FROM EVENTOS_EXTERNOS WHERE origem='SYSVELOX'")).isEqualTo("PROCESSADO");
+        // a entrega repetida não baixa o XML de novo
+        verify(nfe, times(1)).baixarXml(any());
     }
 
     /** Evento como chega do Asaas, passando pelo mesmo tradutor do listener. */

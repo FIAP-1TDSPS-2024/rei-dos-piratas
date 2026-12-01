@@ -45,6 +45,7 @@ class NotaFiscalServiceImplTest {
     }
 
     private PedidoRepository pedidoRepository;
+    private br.com.fiap.rei_dos_piratas.domain.repository.DevolucaoRepository devolucaoRepository;
     private GatewayNfe gatewayNfe;
     private GatewayArquivo arquivos;
     private ExecutorTransacionalFalso executor;
@@ -58,7 +59,11 @@ class NotaFiscalServiceImplTest {
         gatewayNfe = mock(GatewayNfe.class);
         arquivos = mock(GatewayArquivo.class);
         executor = new ExecutorTransacionalFalso();
-        service = new NotaFiscalServiceImpl(pedidoRepository, gatewayNfe, arquivos, executor);
+        devolucaoRepository = mock(br.com.fiap.rei_dos_piratas.domain.repository.DevolucaoRepository.class);
+        when(devolucaoRepository.update(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(pedidoRepository.findByIdDocumentoNotaFiscal(any())).thenReturn(java.util.Optional.empty());
+        when(devolucaoRepository.findByIdDocumentoNotaFiscal(any())).thenReturn(java.util.Optional.empty());
+        service = new NotaFiscalServiceImpl(pedidoRepository, devolucaoRepository, gatewayNfe, arquivos, executor);
 
         pedido = new Pedido();
         pedido.setId(10L);
@@ -327,5 +332,106 @@ class NotaFiscalServiceImplTest {
         when(pedidoRepository.findCanceladosComNotaAutorizada()).thenReturn(java.util.List.of(pedido));
 
         assertThat(service.listarPedidosComNotaACancelar()).containsExactly(pedido);
+    }
+
+    // ---- eventos do emissor (webhook) ----
+
+    private br.com.fiap.rei_dos_piratas.domain.entity.fiscal.EventoNfe eventoAutorizada(String documento) {
+        return new br.com.fiap.rei_dos_piratas.domain.entity.fiscal.EventoNfe(
+                br.com.fiap.rei_dos_piratas.domain.Enum.TipoEventoNfeEnum.AUTORIZADA, "nfe.authorized", documento,
+                123, 1, CHAVE, "135260000000001", null, null);
+    }
+
+    @Test
+    void eventoDaNotaDoPedidoAplicaASituacaoEGuardaOXml() {
+        when(pedidoRepository.findByIdDocumentoNotaFiscal("nf_123")).thenReturn(java.util.Optional.of(pedido));
+        when(gatewayNfe.baixarXml("nf_123")).thenReturn(XML);
+
+        boolean aplicado = service.processarEvento(eventoAutorizada("nf_123"));
+
+        assertThat(aplicado).isTrue();
+        assertThat(pedido.getNotaFiscal().getStatus()).isEqualTo(AUTORIZADA);
+        assertThat(pedido.getNotaFiscal().getChaveAcesso()).isEqualTo(CHAVE);
+        assertThat(pedido.getNotaFiscal().getChaveXml()).isEqualTo("notas-fiscais/2026/" + CHAVE + ".xml");
+        verify(arquivos).salvar("notas-fiscais/2026/" + CHAVE + ".xml", XML, "application/xml");
+        verify(gatewayNfe, never()).consultar(any());
+    }
+
+    @Test
+    void eventoBaixaEGuardaOXmlForaDaTransacao() {
+        when(pedidoRepository.findByIdDocumentoNotaFiscal("nf_123")).thenReturn(java.util.Optional.of(pedido));
+        boolean[] dentro = {false};
+        when(gatewayNfe.baixarXml("nf_123")).thenAnswer(inv -> {
+            dentro[0] |= executor.dentroDeTransacao;
+            return XML;
+        });
+        doAnswer(inv -> {
+            dentro[0] |= executor.dentroDeTransacao;
+            return null;
+        }).when(arquivos).salvar(anyString(), any(), anyString());
+
+        service.processarEvento(eventoAutorizada("nf_123"));
+
+        assertThat(dentro[0]).isFalse();
+    }
+
+    @Test
+    void eventoRepetidoNaoBaixaOXmlDeNovo() {
+        notaAutorizada();
+        pedido.getNotaFiscal().registrarXml("notas-fiscais/2026/" + CHAVE + ".xml");
+        when(pedidoRepository.findByIdDocumentoNotaFiscal("nf_123")).thenReturn(java.util.Optional.of(pedido));
+
+        assertThat(service.processarEvento(eventoAutorizada("nf_123"))).isTrue();
+
+        verify(gatewayNfe, never()).baixarXml(any());
+    }
+
+    @Test
+    void autorizacaoQueChegaDepoisDoCancelamentoDoPedidoCancelaANota() {
+        pedido.setStatus(br.com.fiap.rei_dos_piratas.domain.Enum.StatusEnum.CANCELADO);
+        when(pedidoRepository.findByIdDocumentoNotaFiscal("nf_123")).thenReturn(java.util.Optional.of(pedido));
+        when(gatewayNfe.baixarXml("nf_123")).thenReturn(XML);
+        when(gatewayNfe.cancelar(eq("nf_123"), eq(NotaFiscal.JUSTIFICATIVA_PEDIDO_CANCELADO)))
+                .thenReturn(new NotaFiscalCancelada("nf_123", CANCELADA));
+
+        service.processarEvento(eventoAutorizada("nf_123"));
+
+        assertThat(pedido.getNotaFiscal().getStatus()).isEqualTo(CANCELADA);
+    }
+
+    @Test
+    void eventoDaNotaDeDevolucaoAtualizaADevolucao() {
+        NotaFiscal venda = NotaFiscal.venda(10L);
+        venda.setIdDocumento("nf_123");
+        venda.aplicarSituacao(autorizada());
+        NotaFiscal notaDevolucao = NotaFiscal.devolucao(venda, 5L);
+        notaDevolucao.setDataSolicitacao(LocalDateTime.of(2026, 11, 30, 10, 0));
+        notaDevolucao.setIdDocumento("nf_dev");
+        notaDevolucao.setStatus(PROCESSANDO);
+        br.com.fiap.rei_dos_piratas.domain.entity.Devolucao devolucao = new br.com.fiap.rei_dos_piratas.domain.entity.Devolucao();
+        devolucao.setId(5L);
+        devolucao.setNotaFiscal(notaDevolucao);
+        when(devolucaoRepository.findByIdDocumentoNotaFiscal("nf_dev")).thenReturn(java.util.Optional.of(devolucao));
+        when(devolucaoRepository.findById(5L)).thenReturn(devolucao);
+        when(gatewayNfe.baixarXml("nf_dev")).thenReturn(XML);
+
+        boolean aplicado = service.processarEvento(eventoAutorizada("nf_dev"));
+
+        assertThat(aplicado).isTrue();
+        assertThat(notaDevolucao.getStatus()).isEqualTo(AUTORIZADA);
+        assertThat(notaDevolucao.getChaveXml()).isNotNull();
+        verify(devolucaoRepository, atLeastOnce()).update(devolucao);
+        verify(pedidoRepository, never()).update(any());
+        verify(gatewayNfe, never()).cancelar(any(), any());
+    }
+
+    @Test
+    void documentoQueNaoEDeNenhumaNotaNossaEDescartado() {
+        boolean aplicado = service.processarEvento(eventoAutorizada("nf_desconhecida"));
+
+        assertThat(aplicado).isFalse();
+        verify(pedidoRepository, never()).update(any());
+        verify(devolucaoRepository, never()).update(any());
+        verify(gatewayNfe, never()).baixarXml(any());
     }
 }

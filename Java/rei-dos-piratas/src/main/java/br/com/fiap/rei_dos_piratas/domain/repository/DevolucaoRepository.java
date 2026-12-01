@@ -17,6 +17,9 @@ public interface DevolucaoRepository {
     Devolucao create(Devolucao devolucao);
     Devolucao update(Devolucao devolucao);
     Optional<Devolucao> findByPedidoFrete(UUID pedidoFrete);
+
+    /** Devolução cuja nota tem o id do documento no emissor; vazio se não houver. */
+    Optional<Devolucao> findByIdDocumentoNotaFiscal(String idDocumento);
     List<Devolucao> findByIdsAndStatus(List<Long> ids, StatusDevolucaoEnum status);
     void updateStatusBatch(List<Long> ids, StatusDevolucaoEnum newStatus);
     void delete(Long id);

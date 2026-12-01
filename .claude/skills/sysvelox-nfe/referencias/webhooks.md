@@ -5,7 +5,10 @@
 
 ## Cadastro
 
-- A URL e o segredo (`whsec_…`) são cadastrados por uma pessoa em **Minha conta → Webhooks**, no painel.
+- Uma pessoa cadastra só a **URL** em **Minha conta → Webhooks**, no painel; não há campo para o segredo.
+  O segredo (`whsec_…`) é **gerado pela SysVelox e exibido uma única vez, ao criar o webhook**: copie na hora
+  para o cofre (Secrets Manager/SSM). Perdeu? Não dá para consultar de novo: é preciso criar outro webhook.
+  > Fonte: verificação no painel pelo dono do produto · 2026-11-30 · CONFIRMADO NO PAINEL
   O OpenAPI não tem endpoint para cadastrar webhook. [S-07], [S-08], [S-09]
 
 ## Eventos de NF-e
@@ -46,6 +49,14 @@ Verificação, segundo [S-01] e [S-08]:
 - Qualquer resposta fora de 2xx gera nova tentativa: 30 s, 1, 2, 4, 8, 16 e 32 min, até 8 tentativas.
 - Redirecionamentos HTTP nunca são seguidos.
   > Fonte: [S-01], [S-09] · 2026-11-21
+
+## Recepção: Lambda + SQS (DECISÃO DO PROJETO, implementada em 2026-11-30)
+
+O webhook não entra pela aplicação: uma Lambda (API Gateway, fora deste repositório) valida a assinatura (janela
+de 300 s, HMAC sobre `"{t}.{corpo bruto}"`, tempo constante), descarta com 200 o que não processamos e publica o
+corpo bruto na fila `SQS_QUEUE_NAME_NFE`. Na aplicação: `EventoNfeListener` → `TradutorEventoSysvelox` →
+`RastreioNfeService` (idempotência pelo `EventoExterno`, chave documento + evento) → `NotaFiscalService.processarEvento`.
+Por isso não há rota pública nem `HmacUtil` na aplicação para este webhook; as demais regras abaixo valem.
 
 ## Como implementar no nosso projeto (DECISÃO DO PROJETO, padrão já usado no Melhor Envio)
 

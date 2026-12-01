@@ -23,7 +23,7 @@ public class EventoCobrancaListener implements EventoListener {
     }
 
     @Override
-    @SqsListener(queueNames = "${aws.sqs.queue-name}")
+    @SqsListener(queueNames = "${aws.sqs.cobranca.queue-name}")
     public void onMessage(String message) {
         EventoCobrancaDto evento;
         try {

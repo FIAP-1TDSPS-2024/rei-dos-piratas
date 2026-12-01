@@ -110,6 +110,11 @@ public class DevolucaoRepositoryImpl implements DevolucaoRepository {
     }
 
     @Override
+    public Optional<Devolucao> findByIdDocumentoNotaFiscal(String idDocumento) {
+        return this.repository.findByNotaFiscal_IdDocumento(idDocumento).map(JpaDevolucaoMapper::toEntity);
+    }
+
+    @Override
     @Transactional
     public void delete(Long id) {
         log.debug("[REPO-DEVOLUCAO] Deletando devolução ID={}", id);

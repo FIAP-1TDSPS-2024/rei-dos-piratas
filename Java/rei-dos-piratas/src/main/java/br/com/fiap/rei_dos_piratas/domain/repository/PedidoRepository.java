@@ -25,4 +25,7 @@ public interface PedidoRepository {
 
     /** Pedidos cancelados cuja nota de venda continua autorizada (o cancelamento no emissor falhou). */
     List<Pedido> findCanceladosComNotaAutorizada();
+
+    /** Pedido cuja nota de venda tem o id do documento no emissor; vazio se não houver. */
+    Optional<Pedido> findByIdDocumentoNotaFiscal(String idDocumento);
 }
