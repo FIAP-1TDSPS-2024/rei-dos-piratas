@@ -39,7 +39,17 @@ public class LoginMvcController {
     public String loginPage(
             @RequestParam(value = "error", required = false) String error,
             @RequestParam(value = "logout", required = false) String logout,
+            @RequestParam(value = "google", required = false) String google,
             Model model) {
+
+        if (google != null) {
+            model.addAttribute("googleMessage", switch (google) {
+                case "expirado" -> "O login com Google expirou. Entre com o Google novamente.";
+                case "recusado" -> "Não foi possível entrar com o Google. Use uma conta Google com e-mail "
+                        + "verificado ou entre com e-mail e senha.";
+                default -> "Não foi possível entrar com o Google. Tente novamente.";
+            });
+        }
 
         if (error != null) {
             model.addAttribute("errorMessage", "Credenciais inválidas. Verifique seu e-mail e senha.");

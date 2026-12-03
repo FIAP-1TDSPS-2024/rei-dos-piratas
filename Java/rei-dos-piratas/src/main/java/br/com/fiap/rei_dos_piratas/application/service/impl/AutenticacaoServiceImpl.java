@@ -28,6 +28,7 @@ public class AutenticacaoServiceImpl implements AutenticacaoService {
     private final SessaoRepository sessoes;
     private final RefreshTokenService refreshTokens;
     private final Clock clock;
+    private final AberturaSessao aberturaSessao;
 
     public AutenticacaoServiceImpl(ContaRepository contas, SenhaService senhas, TokenAcessoService tokens,
                                    ClienteService clientes, SessaoRepository sessoes,
@@ -39,6 +40,7 @@ public class AutenticacaoServiceImpl implements AutenticacaoService {
         this.sessoes = sessoes;
         this.refreshTokens = refreshTokens;
         this.clock = clock;
+        this.aberturaSessao = new AberturaSessao(sessoes, refreshTokens, tokens, clock, log);
     }
 
     @Override
@@ -48,7 +50,8 @@ public class AutenticacaoServiceImpl implements AutenticacaoService {
         try {
             conta = contas.findByEmail(Usuario.normalizarEmail(email))
                     .orElseThrow(CredenciaisInvalidasException::new);
-            if (!senhas.matches(senha, conta.usuario().getSenha())) {
+            String hash = conta.usuario().getSenha();
+            if (hash == null || !senhas.matches(senha, hash)) {
                 throw new CredenciaisInvalidasException();
             }
             conta.usuario().validarAcesso();
@@ -75,16 +78,7 @@ public class AutenticacaoServiceImpl implements AutenticacaoService {
     }
 
     private Resultado abrirSessao(Conta conta, String origem) {
-        UUID id = UUID.randomUUID();
-        String refresh = refreshTokens.gerar(id);
-        var agora = clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
-        Sessao sessao = new Sessao(id, conta.identidade(), agora, agora.plus(Duration.ofDays(7)),
-                null, refreshTokens.hash(refresh), Set.of());
-        sessoes.salvar(sessao);
-        Resultado resultado = resultado(conta, sessao, refresh);
-        log.info("[SESSAO] Sessao aberta - sessaoId={}, usuarioId={}, tipoConta={}, origem={}, expiraEm={}",
-                id, conta.identidade().id(), conta.identidade().tipo(), origem, sessao.getExpiraEm());
-        return resultado;
+        return aberturaSessao.abrir(conta, origem);
     }
 
     @Override
@@ -159,6 +153,6 @@ public class AutenticacaoServiceImpl implements AutenticacaoService {
     }
 
     private Resultado resultado(Conta conta, Sessao sessao, String refresh) {
-        return new Resultado(tokens.emitir(conta, sessao), conta, refresh, sessao.getExpiraEm());
+        return aberturaSessao.resultado(conta, sessao, refresh);
     }
 }

@@ -1,6 +1,11 @@
 package br.com.fiap.rei_dos_piratas.infrastructure.mapper.jpa.usuarios;
 
 import br.com.fiap.rei_dos_piratas.domain.entity.Cliente;
+import br.com.fiap.rei_dos_piratas.domain.entity.VinculoLoginExterno;
+import br.com.fiap.rei_dos_piratas.infrastructure.entity.usuarios.JpaVinculoLoginExterno;
+import java.util.Comparator;
+import java.util.Set;
+import java.util.stream.Collectors;
 import br.com.fiap.rei_dos_piratas.infrastructure.entity.negocio.JpaCarrinhoEntity;
 import br.com.fiap.rei_dos_piratas.infrastructure.entity.usuarios.JpaClienteEntity;
 import br.com.fiap.rei_dos_piratas.infrastructure.entity.usuarios.JpaPerfilEntity;
@@ -26,6 +31,7 @@ public class JpaClienteMapper {
                 jpaCarrinho
         );
         clienteJpa.setIdCobranca(cliente.getIdCobranca());
+        copiarVinculos(cliente, clienteJpa);
 
         clienteJpa.getCarrinho().setCliente(clienteJpa);
 
@@ -50,6 +56,7 @@ public class JpaClienteMapper {
                 jpaCarrinho
         );
         clienteJpa.setIdCobranca(cliente.getIdCobranca());
+        copiarVinculos(cliente, clienteJpa);
 
         clienteJpa.getCarrinho().setCliente(clienteJpa);
 
@@ -74,7 +81,20 @@ public class JpaClienteMapper {
                 JpaCarrinhoMapper.toEntity(jpaCliente.getCarrinho())
         );
         cliente.setIdCobranca(jpaCliente.getIdCobranca());
+        cliente.setVinculos(jpaCliente.getVinculos().stream()
+                .map(v -> new VinculoLoginExterno(v.getProvedor(), v.getSujeito()))
+                .sorted(Comparator.comparing(VinculoLoginExterno::provedor))
+                .toList());
         return cliente;
+    }
+
+    /** Sincroniza os vinculos da entidade (gerenciada ou nova) com os do dominio, sem trocar a colecao. */
+    public static void copiarVinculos(Cliente cliente, JpaClienteEntity clienteJpa) {
+        Set<JpaVinculoLoginExterno> vinculos = cliente.getVinculos().stream()
+                .map(v -> new JpaVinculoLoginExterno(v.provedor(), v.sujeito()))
+                .collect(Collectors.toSet());
+        clienteJpa.getVinculos().retainAll(vinculos);
+        clienteJpa.getVinculos().addAll(vinculos);
     }
 
     private JpaClienteMapper() {

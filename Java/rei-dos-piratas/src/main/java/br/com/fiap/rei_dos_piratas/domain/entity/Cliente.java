@@ -10,7 +10,9 @@ import lombok.Setter;
 import org.hibernate.validator.constraints.br.CPF;
 
 import java.time.LocalDate;
+import br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException;
 import java.util.ArrayList;
+import java.util.List;
 
 @Getter
 @Setter
@@ -35,6 +37,31 @@ public class Cliente extends Usuario{
 
     /** ID do cliente na API de pagamentos. Opcional. */
     private String idCobranca;
+
+    /** Contas em provedores externos (login com Google). No maximo uma por provedor. */
+    @Setter(lombok.AccessLevel.NONE)
+    private List<VinculoLoginExterno> vinculos = new ArrayList<>();
+
+    public List<VinculoLoginExterno> getVinculos() {
+        return List.copyOf(vinculos);
+    }
+
+    public void setVinculos(List<VinculoLoginExterno> vinculos) {
+        this.vinculos = new ArrayList<>(vinculos == null ? List.of() : vinculos);
+    }
+
+    public void vincular(IdentidadeExterna identidade) {
+        boolean provedorJaVinculado = vinculos.stream().anyMatch(v -> v.provedor() == identidade.provedor());
+        if (provedorJaVinculado) {
+            throw new RegraDeNegocioException("A conta ja esta vinculada a esse provedor.");
+        }
+        vinculos.add(identidade.vinculo());
+    }
+
+    @Override
+    public boolean possuiLoginExterno() {
+        return !vinculos.isEmpty();
+    }
 
     public Cliente(
             String userName,

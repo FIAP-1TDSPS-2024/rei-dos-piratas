@@ -51,6 +51,17 @@ public class ContaRepositoryImpl implements ContaRepository {
 
     @Override
     @Transactional(readOnly = true)
+    public Optional<Conta> findByLoginExterno(VinculoLoginExterno vinculo) {
+        return entityManager.createQuery("SELECT c.id FROM JpaClienteEntity c JOIN c.vinculos v "
+                        + "WHERE v.provedor = :provedor AND v.sujeito = :sujeito", Long.class)
+                .setParameter("provedor", vinculo.provedor())
+                .setParameter("sujeito", vinculo.sujeito())
+                .getResultStream().findFirst()
+                .map(id -> conta(TipoConta.CLIENTE, clientes.findById(id)));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public boolean emailOcupado(String email, IdentidadeConta propriaConta) {
         email = Usuario.normalizarEmail(email);
         return existe("CLIENTES", TipoConta.CLIENTE, email, propriaConta)

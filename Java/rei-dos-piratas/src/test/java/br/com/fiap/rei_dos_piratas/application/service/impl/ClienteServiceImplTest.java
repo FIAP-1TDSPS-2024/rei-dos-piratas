@@ -168,6 +168,22 @@ class ClienteServiceImplTest {
     }
 
     @Test
+    void deveCriarClienteSoComLoginExternoSemSenha() {
+        Cliente clienteGoogle = new Cliente("luffy_google", "Monkey D. Luffy", "luffy@gmail.com", null,
+                LocalDate.of(2000, 5, 5), SexoEnum.M, "52998224725", "11991231234");
+        clienteGoogle.vincular(new br.com.fiap.rei_dos_piratas.domain.entity.IdentidadeExterna(
+                br.com.fiap.rei_dos_piratas.domain.Enum.ProvedorIdentidade.GOOGLE, "sub-1", "luffy@gmail.com", true, "Luffy"));
+        when(this.clienteRepository.create(any(Cliente.class))).thenAnswer(inv -> inv.getArgument(0));
+        // Como o BCrypt real: nao ha hash de senha nula.
+        when(passwordEncoder.encode(isNull())).thenThrow(new IllegalArgumentException("rawPassword cannot be null"));
+
+        Cliente criado = this.clienteService.create(clienteGoogle);
+
+        assertThat(criado.getSenha()).isNull();
+        assertThat(criado.possuiLoginExterno()).isTrue();
+    }
+
+    @Test
     void create() {
         Cliente clienteParaCriar = new Cliente(
                 "jonasdasneves",

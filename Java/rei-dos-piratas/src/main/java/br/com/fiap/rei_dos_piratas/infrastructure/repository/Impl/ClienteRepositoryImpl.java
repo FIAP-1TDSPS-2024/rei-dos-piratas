@@ -110,6 +110,7 @@ public class ClienteRepositoryImpl implements ClienteRepository {
             entidadeGerenciada.setCpf(updCliente.getCpf());
             entidadeGerenciada.setCelular(updCliente.getCelular());
             entidadeGerenciada.setIdCobranca(updCliente.getIdCobranca());
+            JpaClienteMapper.copiarVinculos(updCliente, entidadeGerenciada);
             log.debug("[REPO-CLIENTE] Cliente ID={} atualizado (dirty-check Hibernate)", updCliente.getId());
             return JpaClienteMapper.toEntity(entidadeGerenciada);
         } else {

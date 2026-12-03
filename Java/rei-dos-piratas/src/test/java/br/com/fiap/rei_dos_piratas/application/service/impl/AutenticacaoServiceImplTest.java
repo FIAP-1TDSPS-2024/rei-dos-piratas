@@ -91,6 +91,19 @@ class AutenticacaoServiceImplTest {
     }
 
     @Test
+    void contaSoComLoginExternoNaoEntraPorSenha() {
+        Cliente cliente = new Cliente();
+        cliente.setUsuarioAtivo(true);
+        Conta conta = new Conta(new IdentidadeConta(TipoConta.CLIENTE, 1L), cliente);
+        when(contas.findByEmail("google@example.com")).thenReturn(Optional.of(conta));
+        when(senhas.matches(any(), any())).thenReturn(true);
+
+        assertThatThrownBy(() -> service.login("google@example.com", "qualquer-senha"))
+                .isInstanceOf(CredenciaisInvalidasException.class);
+        verifyNoInteractions(tokens, sessoes);
+    }
+
+    @Test
     void contaInativaOuSenhaIncorretaNaoEmiteToken() {
         Cliente cliente = new Cliente();
         cliente.setSenha("hash");

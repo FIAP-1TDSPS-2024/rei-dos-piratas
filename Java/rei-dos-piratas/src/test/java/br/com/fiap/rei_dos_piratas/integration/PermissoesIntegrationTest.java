@@ -157,6 +157,59 @@ class PermissoesIntegrationTest {
     }
 
     @Test
+    void inicioDoLoginComGoogleRedirecionaComStatePkceENonceSemAbrirSessao() throws Exception {
+        var resultado = mvc.perform(get("/oauth2/authorization/google"))
+                .andExpect(status().is3xxRedirection()).andReturn();
+
+        String destino = resultado.getResponse().getRedirectedUrl();
+        assertThat(destino).startsWith("https://accounts.google.com/o/oauth2/v2/auth?")
+                .contains("response_type=code", "client_id=client-id-teste", "state=", "nonce=",
+                        "code_challenge=", "code_challenge_method=S256", "openid", "email", "profile",
+                        "redirect_uri=http://localhost/login/oauth2/code/google");
+        assertThat(resultado.getResponse().getHeaders("Set-Cookie"))
+                .anySatisfy(c -> assertThat(c).startsWith("oauth2_autorizacao=")
+                        .contains("HttpOnly", "SameSite=Lax", "Path=/login/oauth2/code/"));
+        // Sem HttpSession: o pedido de autorizacao fica no cookie assinado (varias instancias, sem afinidade).
+        assertThat(resultado.getRequest().getSession(false)).isNull();
+    }
+
+    @Test
+    void retornoDoGoogleSemPedidoDeAutorizacaoVoltaParaOLoginSemAutenticar() throws Exception {
+        var resultado = mvc.perform(get("/login/oauth2/code/google").param("code", "codigo").param("state", "forjado"))
+                .andExpect(redirectedUrl("/web/login?google=falha")).andReturn();
+
+        assertThat(resultado.getResponse().getHeaders("Set-Cookie")).noneMatch(c -> c.startsWith("jwt_token="));
+        assertThat(resultado.getRequest().getSession(false)).isNull();
+    }
+
+    @Test
+    void etapasWebDoLoginComGoogleSaoPublicasEOsEnviosExigemCsrf() throws Exception {
+        // Publicas: sem login pendente o proprio controller manda de volta ao login com o aviso de expirado.
+        mvc.perform(get("/web/cadastro/google").accept(MediaType.TEXT_HTML))
+                .andExpect(redirectedUrl("/web/login?google=expirado"));
+        mvc.perform(get("/web/login/google/vincular").accept(MediaType.TEXT_HTML))
+                .andExpect(redirectedUrl("/web/login?google=expirado"));
+        mvc.perform(get("/web/login/google/concluido").accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk());
+        mvc.perform(post("/web/cadastro/google").param("userName", "x"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/web/login/google/vincular").param("senha", "x"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void loginComGoogleNaoMudaARespostaDaApiSemAutenticacao() throws Exception {
+        mvc.perform(get("/carrinho").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().doesNotExist("Location"));
+        // Sem a pagina de login gerada pelo Spring: o login web continua sendo /web/login.
+        mvc.perform(get("/login").accept(MediaType.TEXT_HTML)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/web/login").accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("/oauth2/authorization/google")));
+    }
+
+    @Test
     void consultaDeCepDaAreaDoClienteNaoEhAbertaAAnonimoNemAFuncionario() throws Exception {
         mvc.perform(get("/web/conta/cep/01001000").accept(MediaType.TEXT_HTML)).andExpect(status().is3xxRedirection());
         mvc.perform(get("/web/conta/cep/01001000").cookie(new Cookie("jwt_token", token))).andExpect(status().isForbidden());

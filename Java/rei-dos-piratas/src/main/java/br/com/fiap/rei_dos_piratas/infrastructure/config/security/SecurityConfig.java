@@ -4,6 +4,11 @@ import br.com.fiap.rei_dos_piratas.infrastructure.security.JwtAuthenticationFilt
 import br.com.fiap.rei_dos_piratas.infrastructure.security.JwtUtil;
 import br.com.fiap.rei_dos_piratas.application.service.AutenticacaoService;
 import br.com.fiap.rei_dos_piratas.infrastructure.security.AuthCookieService;
+import br.com.fiap.rei_dos_piratas.infrastructure.security.CookieOAuth2AuthorizationRequestRepository;
+import br.com.fiap.rei_dos_piratas.infrastructure.security.LoginExternoSucessoHandler;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
+import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
@@ -56,6 +61,11 @@ public class SecurityConfig {
                                                    JwtUtil jwtUtil,
                                                    br.com.fiap.rei_dos_piratas.infrastructure.security.UsuarioDetailsService userDetailsService,
                                                    AutenticacaoService autenticacao, CsrfTokenRepository csrfTokens,
+                                                   CookieOAuth2AuthorizationRequestRepository pedidosOAuth2,
+                                                   OAuth2AuthorizationRequestResolver resolverOAuth2,
+                                                   OAuth2AuthorizedClientRepository clientesAutorizados,
+                                                   LoginExternoSucessoHandler loginExternoSucesso,
+                                                   AuthenticationFailureHandler loginExternoFalha,
                                                    @org.springframework.beans.factory.annotation.Qualifier("corsConfigurationSource")
                                                    CorsConfigurationSource corsSource) throws Exception {
         http
@@ -78,6 +88,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/web/produtos", "/web/produtos/{id:[0-9]+}").permitAll()
                         // Autenticacao web publica; POSTs continuam protegidos por CSRF.
                         .requestMatchers("/web/login", "/web/cadastro", "/web/renovar", "/web/auth/**", "/assets/**").permitAll()
+                        // Etapas do login com Google depois do callback (o token pendente vem de cookie HttpOnly)
+                        .requestMatchers("/web/cadastro/google", "/web/login/google/**").permitAll()
                         // Logout web — precisa estar autenticado (o filtro extrai o token do cookie)
                         .requestMatchers("/web/logout").authenticated()
                         // Gerenciamento de carrinho
@@ -120,6 +132,16 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/devolucoes/**").hasAnyRole("PEDIDO_READ", "PEDIDO_WRITE")
                         .requestMatchers(HttpMethod.PUT, "/devolucoes/**").hasRole("PEDIDO_WRITE")
                         .anyRequest().authenticated())
+                // Login com Google (OIDC): o Spring valida state, nonce, PKCE e o ID token; o handler troca
+                // a autenticacao pelos nossos cookies. Sem HttpSession e sem guardar tokens do Google.
+                .oauth2Login(oauth2 -> oauth2
+                        .loginPage("/web/login")
+                        .authorizationEndpoint(endpoint -> endpoint
+                                .authorizationRequestRepository(pedidosOAuth2)
+                                .authorizationRequestResolver(resolverOAuth2))
+                        .authorizedClientRepository(clientesAutorizados)
+                        .successHandler(loginExternoSucesso)
+                        .failureHandler(loginExternoFalha))
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint(authenticationEntryPoint())
                         .accessDeniedHandler(accessDeniedHandler()))
