@@ -90,8 +90,10 @@ public class ClienteServiceImpl implements ClienteService {
         log.info("[CLIENTE] Criando novo cliente - username='{}', email='{}'", cliente.getUsername(), cliente.getEmail());
         validar(cliente);
         validarEmail(cliente.getEmail(), null);
-        String encryptedPassword = this.passwordEncoder.encode(cliente.getPassword());
-        cliente.setSenha(encryptedPassword);
+        // Cliente que entra so pelo Google nao tem senha (a validacao exige senha ou login externo).
+        if (cliente.getPassword() != null) {
+            cliente.setSenha(this.passwordEncoder.encode(cliente.getPassword()));
+        }
         Perfil perfil = this.perfilRepository.findByNomeWithRoles("CLIENT");
         cliente.setPerfil(perfil);
         Cliente clienteCriado = this.repository.create(cliente);

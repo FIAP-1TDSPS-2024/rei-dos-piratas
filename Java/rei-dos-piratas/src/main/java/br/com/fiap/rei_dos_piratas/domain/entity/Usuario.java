@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 @Getter
 @Setter
 @NoArgsConstructor
+@CredencialObrigatoria
 public abstract class Usuario {
 
     private Long id;
@@ -36,7 +37,7 @@ public abstract class Usuario {
     @Length(max = 40, message = "O e-mail deve ter até 20 caracteres")
     private String email;
 
-    @NotNull(message = "A senha não pode ser nula")
+    /** Opcional so para quem entra por login externo (ver {@link CredencialObrigatoria}). */
     @Length(min=8, max = 20, message = "A senha deve possuir de 8 a 20 caracteres")
     private String senha;
 
@@ -59,6 +60,12 @@ public abstract class Usuario {
                 .stream()
                 .map(Role::getNome)
                 .collect(Collectors.toList());
+    }
+
+    /** Usuario que entra por um provedor externo (Google) pode nao ter senha. */
+    @JsonIgnore
+    public boolean possuiLoginExterno() {
+        return false;
     }
 
     public String getPassword() {

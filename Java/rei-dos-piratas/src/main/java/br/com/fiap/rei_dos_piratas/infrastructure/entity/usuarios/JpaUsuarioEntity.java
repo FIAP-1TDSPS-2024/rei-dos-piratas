@@ -28,8 +28,9 @@ public abstract class JpaUsuarioEntity {
     @Column(nullable = false, length = 40, unique = true)
     private String email;
 
+    /** Nula para cliente que entra so pelo Google (V53). */
     @Setter
-    @Column(nullable = false)
+    @Column
     private String senha;
 
     @Setter

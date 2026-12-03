@@ -52,6 +52,7 @@ As variáveis de ambiente podem ficar num arquivo `.env`. O `compose.yaml` já o
 |---|---|---|
 | Banco | `DB_URL`, `DB_USER`, `DB_PASSWORD`, `FLYWAY_ENABLED` | `FLYWAY_ENABLED=true` aplica as migrations na subida |
 | JWT | `JWT_SECRET`, `JWT_EXPIRATION` | `JWT_SECRET` é obrigatória: use um valor longo e aleatório. Expiração padrão: 900000 ms |
+| Login com Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | Credenciais OAuth do Google Cloud Console. Redirect padrão: `{baseUrl}/login/oauth2/code/google`; em produção, informe a URL pública HTTPS cadastrada. Veja [Login com Google](#login-com-google) |
 | Asaas | `COBRANCA_URL`, `COBRANCA_API_KEY` | Sandbox: `https://api-sandbox.asaas.com` |
 | S3 (notas fiscais) | `S3_BUCKET_NAME_NOTAS_FISCAIS` | Bucket privado do XML autorizado das NF-e (guarda legal). Sem ele, a consulta da nota responde `502` ao tentar guardar o XML |
 | S3 | `S3_BUCKET_NAME_PRODUTOS`, `AWS_REGION` | Bucket das imagens de produto. Sem ele o upload responde `502` ("não configurado"). Credenciais pela cadeia padrão da AWS (IAM role em produção) |
@@ -360,6 +361,19 @@ Respostas do `POST /pedidos` com cartão:
   - rastreio postado, entregue ou cancelado.
   
   É útil sem SQS ou webhook local. **Nunca ligue em produção.**
+
+### Login com Google
+
+O botão "Entrar com Google" da tela de login leva a `/oauth2/authorization/google`. O Google devolve o usuário para `/login/oauth2/code/google`.
+
+- **Conta já vinculada ao Google:** entra direto.
+- **E-mail novo:** o cliente completa o cadastro em `/web/cadastro/google` (CPF, data de nascimento, sexo, celular e nome de usuário). A conta só é criada nesse momento e não tem senha. O link vale 30 minutos.
+- **E-mail de uma conta que já existe:** o cliente confirma a senha da conta em `/web/login/google/vincular`. Só então o Google é vinculado.
+- **Recusado:** e-mail não verificado pelo Google e e-mail de funcionário.
+
+Para configurar, crie um cliente OAuth do tipo "Aplicativo da Web" no Google Cloud Console e cadastre o redirect `https://<domínio>/login/oauth2/code/google` de cada ambiente. Depois defina `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` e `GOOGLE_REDIRECT_URI`.
+
+A aplicação não guarda sessão em memória: o pedido de autorização vai num cookie assinado. Por isso funciona com várias instâncias atrás do load balancer.
 
 ### Acesso por HTTP fora do `localhost`
 

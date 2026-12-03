@@ -8,7 +8,9 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.time.LocalDate;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Getter
 @Setter
@@ -40,6 +42,10 @@ public class JpaClienteEntity extends JpaUsuarioEntity{
 
     @OneToMany(mappedBy = "cliente", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<JpaPedidoEntity> pedidos;
+
+    @ElementCollection
+    @CollectionTable(name = "CLIENTES_LOGIN_EXTERNO", joinColumns = @JoinColumn(name = "cliente_id"))
+    private Set<JpaVinculoLoginExterno> vinculos = new HashSet<>();
 
     public JpaClienteEntity(Long id,
                             String userName,

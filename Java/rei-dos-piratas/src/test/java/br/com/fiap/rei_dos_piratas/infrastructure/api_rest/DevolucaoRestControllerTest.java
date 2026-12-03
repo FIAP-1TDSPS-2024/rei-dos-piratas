@@ -28,6 +28,12 @@ class DevolucaoRestControllerTest {
     @MockBean private JwtUtil jwtUtil;
     @MockBean private AutenticacaoService autenticacaoService;
     @MockBean private UsuarioDetailsService userDetailsService;
+    // Pecas do login com Google exigidas pelo SecurityConfig; nao participam destes testes.
+    @MockBean private br.com.fiap.rei_dos_piratas.infrastructure.security.CookieOAuth2AuthorizationRequestRepository pedidosOAuth2;
+    @MockBean private org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver resolverOAuth2;
+    @MockBean private org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository clientesAutorizados;
+    @MockBean private br.com.fiap.rei_dos_piratas.infrastructure.security.LoginExternoSucessoHandler loginExternoSucesso;
+    @MockBean private org.springframework.security.web.authentication.AuthenticationFailureHandler loginExternoFalha;
 
     @Test
     @WithMockUser(roles = "PEDIDO_WRITE")
