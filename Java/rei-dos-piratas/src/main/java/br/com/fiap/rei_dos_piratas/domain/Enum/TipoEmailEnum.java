@@ -1,0 +1,14 @@
+package br.com.fiap.rei_dos_piratas.domain.Enum;
+
+public enum TipoEmailEnum {
+    CONFIRMACAO_EMAIL,
+    CONFIRMACAO_PEDIDO,
+    ACOMPANHAMENTO_PEDIDO,
+    ENTREGA_PEDIDO,
+    CANCELAMENTO_PEDIDO,
+    DEVOLUCAO,
+    CONFIRMACAO_DEVOLUCAO,
+    PROMOCAO,
+    NOTA_FISCAL,
+    RECUPERACAO_SENHA,
+}

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<!--/*
+    RECUPERACAO_SENHA - link para criar uma senha nova.
+    Variáveis: nome (preenchida pelo servico), linkRedefinicao, validadeMinutos.
+*/-->
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{email/layout :: email(titulo='Redefinição de senha', previa='Recebemos um pedido para redefinir a sua senha.', conteudo=~{::conteudo}, linkDescadastro=null)}">
+<body>
+<th:block th:fragment="conteudo">
+    <p style="margin:0 0 16px 0;">Recebemos um pedido para redefinir a senha da sua conta. Para criar uma senha nova, use o botão abaixo.</p>
+    <table th:replace="~{email/layout :: botao(${linkRedefinicao}, 'Criar nova senha')}"></table>
+    <p style="margin:0 0 16px 0;font-size:13px;color:#6b7280;">
+        O link vale por <strong th:text="|${validadeMinutos} minutos|">30 minutos</strong> e só pode ser usado uma vez.
+    </p>
+    <p style="margin:0;padding:12px 16px;background-color:#fefce8;border-left:4px solid #facc15;font-size:13px;color:#713f12;">
+        Não foi você? Ignore este e-mail: a sua senha atual continua valendo. Nunca pedimos a sua senha por e-mail.
+    </p>
+</th:block>
+</body>
+</html>

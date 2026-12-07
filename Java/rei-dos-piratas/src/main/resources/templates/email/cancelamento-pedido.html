@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<!--/*
+    CANCELAMENTO_PEDIDO - pedido cancelado.
+    Variáveis: nome (preenchida pelo servico), numeroPedido, linkPedido;
+               opcionais: motivo (texto), valorEstorno (quando havia pagamento confirmado).
+*/-->
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{email/layout :: email(titulo='Pedido cancelado', previa=|O pedido nº ${numeroPedido} foi cancelado.|, conteudo=~{::conteudo}, linkDescadastro=null)}">
+<body>
+<th:block th:fragment="conteudo">
+    <p style="margin:0 0 16px 0;">O pedido <strong th:text="|nº ${numeroPedido}|">nº 1</strong> foi cancelado.</p>
+    <p th:if="${motivo != null}" style="margin:0 0 16px 0;">
+        <strong>Motivo:</strong> <span th:text="${motivo}">motivo</span>
+    </p>
+    <p th:if="${valorEstorno != null}"
+       style="margin:0 0 16px 0;padding:12px 16px;background-color:#f0fdf4;border-left:4px solid #22c55e;color:#14532d;">
+        Solicitamos o estorno de <strong><span th:replace="~{email/layout :: reais(${valorEstorno})}">R$ 0,00</span></strong>
+        pela mesma forma de pagamento. O prazo para o valor aparecer depende do seu banco ou da operadora do cartão.
+    </p>
+    <table th:replace="~{email/layout :: botao(${linkPedido}, 'Ver pedido')}"></table>
+</th:block>
+</body>
+</html>

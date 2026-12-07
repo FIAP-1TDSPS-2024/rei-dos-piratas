@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<!--/*
+    ENTREGA_PEDIDO - pedido entregue.
+    Variáveis: nome (preenchida pelo servico), numeroPedido, dataEntrega (LocalDate), linkPedido.
+*/-->
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{email/layout :: email(titulo='Pedido entregue', previa=|O pedido nº ${numeroPedido} chegou!|, conteudo=~{::conteudo}, linkDescadastro=null)}">
+<body>
+<th:block th:fragment="conteudo">
+    <p style="margin:0 0 16px 0;">
+        O pedido <strong th:text="|nº ${numeroPedido}|">nº 1</strong> foi entregue em
+        <strong th:text="${#temporals.format(dataEntrega, 'dd/MM/yyyy')}">01/01/2026</strong>. Boa leitura!
+    </p>
+    <p style="margin:0 0 16px 0;">
+        Se algo não chegou como esperado, você pode solicitar a devolução pela página do pedido, na sua área de cliente.
+    </p>
+    <table th:replace="~{email/layout :: botao(${linkPedido}, 'Ver pedido')}"></table>
+</th:block>
+</body>
+</html>

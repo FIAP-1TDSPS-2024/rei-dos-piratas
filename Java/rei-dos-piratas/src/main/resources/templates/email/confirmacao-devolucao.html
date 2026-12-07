@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<!--/*
+    CONFIRMACAO_DEVOLUCAO - devolução concluída (produtos recebidos pela loja).
+    Variáveis: nome (preenchida pelo servico), numeroDevolucao, numeroPedido; opcional: valorEstorno.
+*/-->
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{email/layout :: email(titulo='Devolução concluída', previa=|A devolução nº ${numeroDevolucao} foi concluída.|, conteudo=~{::conteudo}, linkDescadastro=null)}">
+<body>
+<th:block th:fragment="conteudo">
+    <p style="margin:0 0 16px 0;">
+        Recebemos os produtos da devolução <strong th:text="|nº ${numeroDevolucao}|">nº 1</strong>
+        (pedido <strong th:text="|nº ${numeroPedido}|">nº 1</strong>) e ela foi concluída.
+    </p>
+    <p th:if="${valorEstorno != null}"
+       style="margin:0 0 16px 0;padding:12px 16px;background-color:#f0fdf4;border-left:4px solid #22c55e;color:#14532d;">
+        Solicitamos o estorno de <strong><span th:replace="~{email/layout :: reais(${valorEstorno})}">R$ 0,00</span></strong>
+        pela mesma forma de pagamento. O prazo para o valor aparecer depende do seu banco ou da operadora do cartão.
+    </p>
+    <p style="margin:0;">Obrigado pela compreensão. Esperamos ver você de novo em breve!</p>
+</th:block>
+</body>
+</html>

@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<!--/*
+    PROMOCAO - e-mail de marketing. Só para quem aceitou receber ofertas.
+    Variáveis: nome (preenchida pelo servico), titulo, mensagem, linkPromocao,
+               linkDescadastro (obrigatório: o rodapé oferece o cancelamento do recebimento);
+               opcional: textoBotao (padrão "Ver ofertas").
+*/-->
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{email/layout :: email(titulo=${titulo}, previa=${mensagem}, conteudo=~{::conteudo}, linkDescadastro=${linkDescadastro})}">
+<body>
+<th:block th:fragment="conteudo">
+    <p style="margin:0 0 16px 0;" th:text="${mensagem}">Mensagem da promoção.</p>
+    <table th:replace="~{email/layout :: botao(${linkPromocao}, ${textoBotao != null ? textoBotao : 'Ver ofertas'})}"></table>
+</th:block>
+</body>
+</html>

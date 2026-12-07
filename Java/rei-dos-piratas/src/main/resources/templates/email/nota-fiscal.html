@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<!--/*
+    NOTA_FISCAL - NF-e de venda autorizada.
+    Variáveis: nome (preenchida pelo servico), numeroPedido, numeroNota, serie, chaveAcesso;
+               opcional: danfeAnexo (true quando o DANFE em PDF vai anexado ao e-mail).
+*/-->
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{email/layout :: email(titulo='Sua nota fiscal', previa=|Nota fiscal do pedido nº ${numeroPedido}.|, conteudo=~{::conteudo}, linkDescadastro=null)}">
+<body>
+<th:block th:fragment="conteudo">
+    <p style="margin:0 0 16px 0;">
+        A nota fiscal eletrônica do pedido <strong th:text="|nº ${numeroPedido}|">nº 1</strong> foi autorizada.
+    </p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+           style="width:100%;border-collapse:separate;background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;font-size:14px;">
+        <tr>
+            <td style="padding:16px 20px;">
+                <p style="margin:0;color:#6b7280;">Número / série</p>
+                <p style="margin:2px 0 12px 0;font-weight:bold;color:#111827;" th:text="|${numeroNota} / ${serie}|">1 / 1</p>
+                <p style="margin:0;color:#6b7280;">Chave de acesso</p>
+                <p style="margin:2px 0 0 0;font-family:'Courier New',Courier,monospace;font-size:13px;color:#111827;word-break:break-all;"
+                   th:text="${chaveAcesso}">00000000000000000000000000000000000000000000</p>
+            </td>
+        </tr>
+    </table>
+    <p th:if="${danfeAnexo}" style="margin:16px 0 0 0;">O DANFE (a versão em PDF da nota) está anexado a este e-mail.</p>
+    <p style="margin:16px 0 0 0;font-size:13px;color:#6b7280;">
+        Você pode consultar a nota no portal da NF-e pela chave de acesso e baixar o DANFE na página do pedido, na sua área de cliente.
+    </p>
+</th:block>
+</body>
+</html>

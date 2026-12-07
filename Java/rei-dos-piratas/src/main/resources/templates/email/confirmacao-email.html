@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<!--/*
+    CONFIRMACAO_EMAIL - confirmacao do endereco de e-mail do cadastro.
+    Variáveis: nome (preenchida pelo servico), linkConfirmacao, validadeHoras.
+*/-->
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{email/layout :: email(titulo='Confirme seu e-mail', previa='Falta só um passo para ativar a sua conta.', conteudo=~{::conteudo}, linkDescadastro=null)}">
+<body>
+<th:block th:fragment="conteudo">
+    <p style="margin:0 0 16px 0;">Que bom ter você a bordo! Para ativar a sua conta na Rei dos Piratas, confirme o seu endereço de e-mail.</p>
+    <table th:replace="~{email/layout :: botao(${linkConfirmacao}, 'Confirmar e-mail')}"></table>
+    <p style="margin:0 0 8px 0;font-size:13px;color:#6b7280;">
+        O link vale por <strong th:text="|${validadeHoras} horas|">24 horas</strong>.
+        Se você não criou uma conta na nossa loja, ignore este e-mail.
+    </p>
+</th:block>
+</body>
+</html>

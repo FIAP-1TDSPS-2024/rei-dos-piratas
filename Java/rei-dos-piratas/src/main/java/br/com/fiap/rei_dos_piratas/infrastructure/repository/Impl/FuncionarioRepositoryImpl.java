@@ -10,10 +10,13 @@ import br.com.fiap.rei_dos_piratas.infrastructure.mapper.jpa.PageMapper;
 import br.com.fiap.rei_dos_piratas.infrastructure.repository.JpaFuncionarioEntityRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Pageable;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
 
+/** Mappers acessam o perfil (LAZY): leituras em transacao somente leitura, escritas em transacao propria. */
 @Slf4j
+@Transactional(readOnly = true)
 public class FuncionarioRepositoryImpl implements FuncionarioRepository {
 
     private final JpaFuncionarioEntityRepository repository;
@@ -44,6 +47,7 @@ public class FuncionarioRepositoryImpl implements FuncionarioRepository {
     }
 
     @Override
+    @Transactional
     public Funcionario create(Funcionario funcionario) {
         log.debug("[REPO-FUNCIONARIO] Verificando duplicidade antes de criar funcionário - username='{}', email='{}'",
                 funcionario.getUsername(), funcionario.getEmail());
@@ -65,6 +69,7 @@ public class FuncionarioRepositoryImpl implements FuncionarioRepository {
     }
 
     @Override
+    @Transactional
     public Funcionario update(Funcionario funcionario) {
         log.debug("[REPO-FUNCIONARIO] Atualizando funcionário ID={}", funcionario.getId());
         Optional<JpaFuncionarioEntity> vendedorExistente = this.repository.findById(funcionario.getId());

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<!--/*
+    DEVOLUCAO - solicitação de devolução recebida.
+    Variáveis: nome (preenchida pelo servico), numeroDevolucao, numeroPedido, itens (List<ItemEmail>), linkDevolucao.
+*/-->
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{email/layout :: email(titulo='Devolução solicitada', previa=|Recebemos a solicitação de devolução nº ${numeroDevolucao}.|, conteudo=~{::conteudo}, linkDescadastro=null)}">
+<body>
+<th:block th:fragment="conteudo">
+    <p style="margin:0 0 16px 0;">
+        Recebemos a solicitação de devolução <strong th:text="|nº ${numeroDevolucao}|">nº 1</strong>
+        referente ao pedido <strong th:text="|nº ${numeroPedido}|">nº 1</strong>, com os itens abaixo.
+    </p>
+    <table th:replace="~{email/layout :: itens(${itens})}"></table>
+    <p style="margin:0 0 16px 0;">
+        Acompanhe a devolução pela sua área de cliente: por lá você encontra as instruções de envio e a situação de cada etapa.
+    </p>
+    <table th:replace="~{email/layout :: botao(${linkDevolucao}, 'Acompanhar devolução')}"></table>
+</th:block>
+</body>
+</html>
