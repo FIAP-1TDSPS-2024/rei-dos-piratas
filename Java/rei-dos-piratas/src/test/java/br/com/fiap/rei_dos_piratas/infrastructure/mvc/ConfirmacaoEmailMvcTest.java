@@ -77,6 +77,13 @@ class ConfirmacaoEmailMvcTest {
                 .andExpect(content().string(containsString("action=\"/web/cadastro/confirmacao/reenviar\"")));
     }
 
+    /** Com "no-referrer" o navegador manda Origin: null no POST do formulario e o CORS recusa o reenvio. */
+    @Test
+    void paginaNaoUsaPoliticaNoReferrerQueAnulaOOriginDoFormulario() throws Exception {
+        mvc.perform(get("/web/cadastro/confirmacao").param("link", "invalido"))
+                .andExpect(content().string(not(containsString("no-referrer"))));
+    }
+
     @Test
     void depoisDoReenvioNaoRevelaSeAContaExiste() throws Exception {
         mvc.perform(get("/web/cadastro/confirmacao").param("reenviado", ""))
