@@ -133,6 +133,53 @@ class AutenticacaoServiceImplTest {
         assertThat(mensagens()).contains("origem=CADASTRO", "[AUTENTICACAO] Sessao inicial do cadastro criada");
     }
 
+    private Conta clienteComSenha(String email, boolean emailConfirmado) {
+        Cliente cliente = new Cliente();
+        cliente.setId(3L);
+        cliente.setUsuarioAtivo(true);
+        cliente.setSenha("hash");
+        cliente.setPerfil(new Perfil(2L, "CLIENT", "", List.of()));
+        if (emailConfirmado) cliente.confirmarEmail(clock.instant().minusSeconds(3600));
+        Conta conta = new Conta(new IdentidadeConta(TipoConta.CLIENTE, 3L), cliente);
+        when(contas.findByEmail(email)).thenReturn(Optional.of(conta));
+        return conta;
+    }
+
+    @Test
+    void clienteComEmailPendenteNaoEntraNemAbreSessao() {
+        clienteComSenha("pendente@example.com", false);
+        when(senhas.matches("senha", "hash")).thenReturn(true);
+
+        assertThatThrownBy(() -> service.login("pendente@example.com", "senha"))
+                .isInstanceOf(br.com.fiap.rei_dos_piratas.domain.exceptions.EmailNaoConfirmadoException.class);
+
+        verifyNoInteractions(tokens, sessoes);
+        assertThat(logs.list).singleElement().satisfies(e -> assertThat(e.getLevel()).isEqualTo(Level.WARN));
+        assertThat(mensagens()).contains("e-mail nao confirmado", "usuarioId=3")
+                .doesNotContain("pendente@example.com", "senha", "hash");
+    }
+
+    @Test
+    void clientePendenteComSenhaErradaRecebeCredenciaisInvalidas() {
+        clienteComSenha("pendente@example.com", false);
+        when(senhas.matches("errada", "hash")).thenReturn(false);
+
+        assertThatThrownBy(() -> service.login("pendente@example.com", "errada"))
+                .isInstanceOf(CredenciaisInvalidasException.class);
+    }
+
+    @Test
+    void clienteComEmailConfirmadoEntra() {
+        Conta conta = clienteComSenha("confirmado@example.com", true);
+        when(senhas.matches("senha", "hash")).thenReturn(true);
+        when(tokens.emitir(eq(conta), any())).thenReturn("jwt");
+
+        var resultado = service.login("confirmado@example.com", "senha");
+
+        assertThat(resultado.token()).isEqualTo("jwt");
+        assertThat(resultado.conta().identidade()).isEqualTo(new IdentidadeConta(TipoConta.CLIENTE, 3L));
+    }
+
     private Sessao sessao(UUID id, String refreshToken, Instant expiraEm, Instant revogadaEm, Set<String> usados) {
         return new Sessao(id, new IdentidadeConta(TipoConta.CLIENTE, 2L), clock.instant().minusSeconds(60),
                 expiraEm, revogadaEm, refresh.hash(refreshToken), usados);

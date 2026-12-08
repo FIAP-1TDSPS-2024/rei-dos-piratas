@@ -110,6 +110,10 @@ public class ClienteRepositoryImpl implements ClienteRepository {
             entidadeGerenciada.setCpf(updCliente.getCpf());
             entidadeGerenciada.setCelular(updCliente.getCelular());
             entidadeGerenciada.setIdCobranca(updCliente.getIdCobranca());
+            // A confirmacao do e-mail so e gravada, nunca apagada por um update.
+            if (updCliente.getEmailConfirmadoEm() != null) {
+                entidadeGerenciada.setEmailConfirmadoEm(updCliente.getEmailConfirmadoEm());
+            }
             JpaClienteMapper.copiarVinculos(updCliente, entidadeGerenciada);
             log.debug("[REPO-CLIENTE] Cliente ID={} atualizado (dirty-check Hibernate)", updCliente.getId());
             return JpaClienteMapper.toEntity(entidadeGerenciada);

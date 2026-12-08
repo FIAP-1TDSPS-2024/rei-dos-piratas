@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 const code = fs.readFileSync(path.join(__dirname, '../../main/resources/static/assets/web-auth.js'), 'utf8');
 
-function environment({ expired = true, locks = true, storage = false, refreshFailure = false, statuses = [200], cadastroResposta = null } = {}) {
+function environment({ expired = true, locks = true, storage = false, refreshFailure = false, statuses = [200], cadastroResposta = null, loginStatus = 204 } = {}) {
     let expires = Date.now() + (expired ? -1000 : 900000);
     const calls = [];
     const queues = new Map();
@@ -29,7 +29,7 @@ function environment({ expired = true, locks = true, storage = false, refreshFai
             expires = Date.now() + 900000;
             return { ok: true, status: 204 };
         }
-        if (url === '/web/auth/login') return { ok: true, status: 204 };
+        if (url === '/web/auth/login') return { ok: loginStatus < 400, status: loginStatus };
         if (url === '/web/auth/cadastro') {
             const resposta = cadastroResposta || { status: 201, body: null };
             return { ok: resposta.status < 400, status: resposta.status, json: async () => resposta.body };
@@ -86,6 +86,18 @@ test('login usa CSRF e cookies do servidor sem gravar tokens via JavaScript', as
     const login = env.calls.find(call => call.url === '/web/auth/login');
     assert.equal(login.options.headers['X-XSRF-TOKEN'], 'masked-csrf');
     assert.deepEqual(JSON.parse(login.options.body), { email: 'user@example.com', password: 'senha' });
+});
+
+test('login de cadastro com e-mail nao confirmado avisa em vez de dizer credenciais invalidas', async () => {
+    const env = environment({ loginStatus: 403 });
+    await assert.rejects(env.tab().login('pendente@example.com', 'senha'), error =>
+        error.emailNaoConfirmado === true && /Confirme seu e-mail/.test(error.message));
+});
+
+test('login com senha errada continua sem marcar e-mail pendente', async () => {
+    const env = environment({ loginStatus: 401 });
+    await assert.rejects(env.tab().login('user@example.com', 'errada'), error =>
+        !error.emailNaoConfirmado && /Credenciais inválidas/.test(error.message));
 });
 
 test('falha de rede nao repete automaticamente refresh ja possivelmente consumido', async () => {

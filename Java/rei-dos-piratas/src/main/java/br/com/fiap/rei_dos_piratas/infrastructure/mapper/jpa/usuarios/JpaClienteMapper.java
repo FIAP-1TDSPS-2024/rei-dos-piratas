@@ -31,6 +31,7 @@ public class JpaClienteMapper {
                 jpaCarrinho
         );
         clienteJpa.setIdCobranca(cliente.getIdCobranca());
+        clienteJpa.setEmailConfirmadoEm(cliente.getEmailConfirmadoEm());
         copiarVinculos(cliente, clienteJpa);
 
         clienteJpa.getCarrinho().setCliente(clienteJpa);
@@ -56,6 +57,7 @@ public class JpaClienteMapper {
                 jpaCarrinho
         );
         clienteJpa.setIdCobranca(cliente.getIdCobranca());
+        clienteJpa.setEmailConfirmadoEm(cliente.getEmailConfirmadoEm());
         copiarVinculos(cliente, clienteJpa);
 
         clienteJpa.getCarrinho().setCliente(clienteJpa);
@@ -81,6 +83,7 @@ public class JpaClienteMapper {
                 JpaCarrinhoMapper.toEntity(jpaCliente.getCarrinho())
         );
         cliente.setIdCobranca(jpaCliente.getIdCobranca());
+        cliente.setEmailConfirmadoEm(jpaCliente.getEmailConfirmadoEm());
         cliente.setVinculos(jpaCliente.getVinculos().stream()
                 .map(v -> new VinculoLoginExterno(v.getProvedor(), v.getSujeito()))
                 .sorted(Comparator.comparing(VinculoLoginExterno::provedor))

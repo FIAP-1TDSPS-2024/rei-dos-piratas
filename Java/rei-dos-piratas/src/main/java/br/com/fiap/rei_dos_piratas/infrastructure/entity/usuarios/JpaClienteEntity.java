@@ -40,6 +40,10 @@ public class JpaClienteEntity extends JpaUsuarioEntity{
     @Column(length = 50)
     private String idCobranca;
 
+    /** Vazio enquanto o cliente cadastrado com senha nao confirmar o e-mail. */
+    @Column(name = "email_confirmado_em")
+    private java.time.Instant emailConfirmadoEm;
+
     @OneToMany(mappedBy = "cliente", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<JpaPedidoEntity> pedidos;
 

@@ -22,10 +22,21 @@ public class AuthRestController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(controller.login(request));
     }
 
-    @Operation(summary = "Cadastro de cliente", description = "Cria o cliente e sua sessao inicial")
+    @Operation(summary = "Cadastro de cliente", description = "Cria o cliente pendente e envia o link de "
+            + "confirmacao para o e-mail. Nao abre sessao: o login responde 403 ate o e-mail ser confirmado")
     @PostMapping("/cadastro")
-    public ResponseEntity<AuthResponse> cadastro(@Valid @RequestBody ClienteInDto request) {
+    public ResponseEntity<CadastroResponse> cadastro(@Valid @RequestBody ClienteInDto request) {
         return ResponseEntity.status(201).cacheControl(CacheControl.noStore()).body(controller.cadastrar(request));
+    }
+
+    @Operation(summary = "Reenviar confirmacao de e-mail", description = "Envia um novo link e invalida os "
+            + "anteriores. Responde 202 exista ou nao a conta; pedidos a menos de 1 minuto do ultimo link sao ignorados")
+    @PostMapping("/confirmacao-email/reenviar")
+    public ResponseEntity<CadastroResponse> reenviarConfirmacao(@Valid @RequestBody ReenvioConfirmacaoRequest request) {
+        controller.reenviarConfirmacao(request.email());
+        return ResponseEntity.accepted().cacheControl(CacheControl.noStore())
+                .body(new CadastroResponse("Se houver um cadastro aguardando confirmação para esse e-mail, "
+                        + "enviaremos um novo link."));
     }
 
     @Operation(summary = "Renovar autenticacao", description = "Rotaciona o refresh token sem estender o prazo da sessao")

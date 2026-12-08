@@ -84,6 +84,10 @@ public abstract class Usuario {
         this.email = normalizarEmail(email);
     }
 
+    /** So o cliente cadastrado com senha precisa confirmar o e-mail; funcionarios nao. */
+    public void exigirEmailConfirmado() {
+    }
+
     public void validarAcesso() {
         if (!usuarioAtivo) {
             throw new br.com.fiap.rei_dos_piratas.domain.exceptions.CredenciaisInvalidasException();

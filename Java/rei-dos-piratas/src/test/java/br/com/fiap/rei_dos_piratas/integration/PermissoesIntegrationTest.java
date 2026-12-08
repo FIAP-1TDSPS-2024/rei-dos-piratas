@@ -64,6 +64,7 @@ class PermissoesIntegrationTest {
                  "cpf":"52998224725", "celular":"11987654321"}
                 """))
                 .andExpect(status().isCreated());
+        confirmarEmailDosClientesCadastrados();
         em.flush();
         em.clear();
         var resposta = mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
@@ -104,6 +105,7 @@ class PermissoesIntegrationTest {
                  "cpf":"52998224725", "celular":"11987654321"}
                 """))
                 .andExpect(status().isCreated());
+        confirmarEmailDosClientesCadastrados();
         em.flush();
         em.clear();
         var resposta = mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
@@ -129,6 +131,7 @@ class PermissoesIntegrationTest {
                  "cpf":"52998224725", "celular":"11987654321"}
                 """))
                 .andExpect(status().isCreated());
+        confirmarEmailDosClientesCadastrados();
         em.flush();
         em.clear();
         var resposta = mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
@@ -148,6 +151,50 @@ class PermissoesIntegrationTest {
                 .andExpect(status().isForbidden());
         mvc.perform(get("/web/devolucoes").cookie(new Cookie("jwt_token", token)))
                 .andExpect(status().isOk());
+    }
+
+    /** O cadastro com senha nasce pendente; nestes cenarios o cliente ja abriu o link do e-mail. */
+    private void confirmarEmailDosClientesCadastrados() {
+        em.createNativeQuery("UPDATE CLIENTES SET email_confirmado_em = CURRENT_TIMESTAMP WHERE email_confirmado_em IS NULL")
+                .executeUpdate();
+    }
+
+    @Test
+    void confirmacaoDeEmailEhPublicaEOReenvioWebExigeCsrf() throws Exception {
+        mvc.perform(get("/web/cadastro/confirmar").param("token", "link-inventado").accept(MediaType.TEXT_HTML))
+                .andExpect(redirectedUrl("/web/cadastro/confirmacao?link=invalido"));
+        mvc.perform(get("/web/cadastro/confirmacao").accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk());
+        mvc.perform(post("/web/cadastro/confirmacao/reenviar").param("email", "ninguem@example.com"))
+                .andExpect(status().isForbidden());
+        // CSRF real (o csrf() do spring-security-test troca o repositorio do filtro e afeta os outros testes)
+        var csrfResponse = mvc.perform(get("/web/auth/csrf")).andExpect(status().isOk()).andReturn().getResponse();
+        var csrfData = mapper.readTree(csrfResponse.getContentAsString());
+        mvc.perform(post("/web/cadastro/confirmacao/reenviar").param("email", "ninguem@example.com")
+                        .cookie(csrfResponse.getCookie("XSRF-TOKEN"))
+                        .param(csrfData.get("parameterName").asText(), csrfData.get("token").asText()))
+                .andExpect(redirectedUrl("/web/cadastro/confirmacao?reenviado"));
+        mvc.perform(post("/auth/confirmacao-email/reenviar").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"ninguem@example.com\"}"))
+                .andExpect(status().isAccepted());
+    }
+
+    @Test
+    void clienteComEmailPendenteNaoEntraPelaApi() throws Exception {
+        mvc.perform(post("/auth/cadastro").contentType(MediaType.APPLICATION_JSON).content("""
+                {"user_name":"cliente_pendente", "nome_completo":"Cliente Pendente", "email":"pendente@example.com",
+                 "senha":"SenhaSegura123", "data_nascimento":"1990-01-01", "sexo":"M",
+                 "cpf":"52998224725", "celular":"11987654321"}
+                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.token").doesNotExist());
+        em.flush();
+        em.clear();
+
+        mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"pendente@example.com\",\"password\":\"SenhaSegura123\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.token").doesNotExist());
     }
 
     @Test
@@ -223,6 +270,7 @@ class PermissoesIntegrationTest {
                  "cpf":"11144477735", "celular":"11987654322"}
                 """))
                 .andExpect(status().isCreated());
+        confirmarEmailDosClientesCadastrados();
         em.flush();
         em.clear();
         String clienteToken = mapper.readTree(mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
@@ -268,6 +316,7 @@ class PermissoesIntegrationTest {
                  "cpf":"39053344705", "celular":"11987654323"}
                 """))
                 .andExpect(status().isCreated());
+        confirmarEmailDosClientesCadastrados();
         em.flush();
         em.clear();
         String clienteToken = mapper.readTree(mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
@@ -311,6 +360,7 @@ class PermissoesIntegrationTest {
                  "cpf":"15350946056", "celular":"11987654324"}
                 """))
                 .andExpect(status().isCreated());
+        confirmarEmailDosClientesCadastrados();
         em.flush();
         em.clear();
         String clienteToken = mapper.readTree(mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)

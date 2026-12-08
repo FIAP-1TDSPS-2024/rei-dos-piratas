@@ -60,13 +60,20 @@ class AutenticacaoIntegrationTest {
     }
 
     @Test
-    void cadastroCriaSessaoInicialERefreshUtilizavel() throws Exception {
-        String body = mvc.perform(post("/auth/cadastro").contentType(MediaType.APPLICATION_JSON).content("""
+    void cadastroSoAbreSessaoNoLoginDepoisDaConfirmacaoEORefreshEUtilizavel() throws Exception {
+        // Cadastro com senha nao abre sessao: o cliente confirma o e-mail e entra pelo login.
+        mvc.perform(post("/auth/cadastro").contentType(MediaType.APPLICATION_JSON).content("""
                 {"user_name":"cliente_sessao", "nome_completo":"Cliente Sessao", "email":"cadastro@example.com",
                  "senha":"SenhaSegura123", "data_nascimento":"1990-01-01", "sexo":"M",
                  "cpf":"52998224725", "celular":"11987654321"}
                 """))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.refresh_token").isNotEmpty())
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.refresh_token").doesNotExist());
+        em.createNativeQuery("UPDATE CLIENTES SET email_confirmado_em = CURRENT_TIMESTAMP WHERE email = 'cadastro@example.com'")
+                .executeUpdate();
+        em.clear();
+        String body = mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"cadastro@example.com\",\"password\":\"SenhaSegura123\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.refresh_token").isNotEmpty())
                 .andReturn().getResponse().getContentAsString();
         var dados = mapper.readTree(body);
         assertThat(jwt.extractIdentidade(dados.get("token").asText()).tipo()).isEqualTo(TipoConta.CLIENTE);

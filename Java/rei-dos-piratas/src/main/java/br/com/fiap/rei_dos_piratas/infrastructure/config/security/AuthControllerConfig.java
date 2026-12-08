@@ -3,6 +3,10 @@ package br.com.fiap.rei_dos_piratas.infrastructure.config.security;
 import br.com.fiap.rei_dos_piratas.domain.repository.ContaRepository;
 import br.com.fiap.rei_dos_piratas.application.service.*;
 import br.com.fiap.rei_dos_piratas.application.service.impl.AutenticacaoServiceImpl;
+import br.com.fiap.rei_dos_piratas.application.service.impl.ConfirmacaoEmailServiceImpl;
+import br.com.fiap.rei_dos_piratas.domain.gateway.ExecutorTransacional;
+import br.com.fiap.rei_dos_piratas.domain.repository.TokenUsuarioRepository;
+import org.springframework.beans.factory.annotation.Value;
 import br.com.fiap.rei_dos_piratas.application.service.impl.LoginExternoServiceImpl;
 import br.com.fiap.rei_dos_piratas.domain.repository.ClienteRepository;
 import br.com.fiap.rei_dos_piratas.domain.repository.LoginExternoPendenteRepository;
@@ -28,8 +32,18 @@ public class AuthControllerConfig {
     }
 
     @Bean
-    public AuthController authController(AutenticacaoService autenticacao, UsuarioAtualService usuarioAtual) {
-        return new AuthControllerImpl(autenticacao, usuarioAtual);
+    public AuthController authController(AutenticacaoService autenticacao, UsuarioAtualService usuarioAtual,
+                                         ConfirmacaoEmailService confirmacaoEmail) {
+        return new AuthControllerImpl(autenticacao, usuarioAtual, confirmacaoEmail);
+    }
+
+    /** O link do e-mail aponta para a loja (APP_URL_LOJA); instantes em UTC, como as sessoes. */
+    @Bean
+    public ConfirmacaoEmailService confirmacaoEmailService(ClienteService clienteService, ClienteRepository clientes,
+                                                           TokenUsuarioRepository tokens, EmailService emails,
+                                                           ExecutorTransacional executor, Clock clock,
+                                                           @Value("${app.email.url-loja}") String urlLoja) {
+        return new ConfirmacaoEmailServiceImpl(clienteService, clientes, tokens, emails, executor, clock, urlLoja);
     }
 
     @Bean

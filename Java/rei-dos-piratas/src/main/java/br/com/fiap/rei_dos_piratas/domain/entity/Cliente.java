@@ -9,7 +9,9 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.validator.constraints.br.CPF;
 
+import java.time.Instant;
 import java.time.LocalDate;
+import br.com.fiap.rei_dos_piratas.domain.exceptions.EmailNaoConfirmadoException;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException;
 import java.util.ArrayList;
 import java.util.List;
@@ -56,6 +58,27 @@ public class Cliente extends Usuario{
             throw new RegraDeNegocioException("A conta ja esta vinculada a esse provedor.");
         }
         vinculos.add(identidade.vinculo());
+    }
+
+    /** Vazio enquanto o cliente cadastrado com senha nao abrir o link de confirmacao. */
+    private Instant emailConfirmadoEm;
+
+    /** Registra a confirmacao; uma segunda confirmacao mantem o primeiro instante. Nao reativa conta excluida. */
+    public void confirmarEmail(Instant agora) {
+        if (emailConfirmadoEm == null) {
+            emailConfirmadoEm = agora;
+        }
+    }
+
+    public boolean emailConfirmado() {
+        return emailConfirmadoEm != null;
+    }
+
+    @Override
+    public void exigirEmailConfirmado() {
+        if (!emailConfirmado()) {
+            throw new EmailNaoConfirmadoException();
+        }
     }
 
     @Override

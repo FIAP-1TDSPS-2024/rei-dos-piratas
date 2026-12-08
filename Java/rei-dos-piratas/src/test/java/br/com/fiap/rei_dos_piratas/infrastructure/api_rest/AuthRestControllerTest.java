@@ -5,6 +5,8 @@ import br.com.fiap.rei_dos_piratas.infrastructure.security.JwtUtil;
 import br.com.fiap.rei_dos_piratas.application.service.AutenticacaoService;
 import br.com.fiap.rei_dos_piratas.interfaces.controller.AuthController;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.usuarios.AuthResponse;
+import br.com.fiap.rei_dos_piratas.interfaces.dto.usuarios.CadastroResponse;
+import br.com.fiap.rei_dos_piratas.domain.exceptions.EmailNaoConfirmadoException;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.usuarios.ClienteInDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.usuarios.LoginRequest;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.usuarios.ClienteOutDto;
@@ -22,6 +24,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.time.LocalDate;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -83,36 +87,11 @@ class AuthRestControllerTest {
     }
 
     @Test
-    void cadastroCliente_DeveRetornarClienteCriado() throws Exception {
-        ClienteInDto in = new ClienteInDto(
-                "jonas",
-                "Jonas Silva",
-                "joao@example.com",
-                "SenhaSegura123",
-                java.time.LocalDate.of(1990,1,1),
-                SexoEnum.M,
-                "52998224725",
-                "11987654321"
-        );
-
-        // Criar ClienteOutDto para o mock
-        ClienteOutDto clienteOutDto = new ClienteOutDto(
-                1L,
-                "jonas",
-                "Jonas",
-                "52998224725",
-                "joao@example.com",
-                "11987654321",
-                true,
-                LocalDate.now(),
-                LocalDate.of(1990, 1, 1),
-                SexoEnum.M,
-                null
-        );
-
-        AuthResponse out = new AuthResponse("token-abc", clienteOutDto, null, java.util.List.of("CLIENT"), "refresh-abc", java.time.Instant.now().plusSeconds(604800));
-
-        when(authController.cadastrar(any(ClienteInDto.class))).thenReturn(out);
+    void cadastroCliente_DeveResponderCriadoSemTokensAteConfirmarOEmail() throws Exception {
+        ClienteInDto in = new ClienteInDto("jonas", "Jonas Silva", "joao@example.com", "SenhaSegura123",
+                java.time.LocalDate.of(1990, 1, 1), SexoEnum.M, "52998224725", "11987654321");
+        when(authController.cadastrar(any(ClienteInDto.class)))
+                .thenReturn(new CadastroResponse(CadastroResponse.MENSAGEM_CONFIRMACAO));
 
         ObjectMapper mapper = new ObjectMapper();
         mapper.registerModule(new JavaTimeModule());
@@ -122,10 +101,40 @@ class AuthRestControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(in)))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.token").value("token-abc"))
-                .andExpect(jsonPath("$.cliente.id").value(1))
-                .andExpect(jsonPath("$.cliente.user_name").value("jonas"))
-                .andExpect(jsonPath("$.cliente.email").value("joao@example.com"))
-                .andExpect(jsonPath("$.roles[0]").value("CLIENT"));
+                .andExpect(jsonPath("$.mensagem").value(CadastroResponse.MENSAGEM_CONFIRMACAO))
+                .andExpect(jsonPath("$.token").doesNotExist())
+                .andExpect(jsonPath("$.refresh_token").doesNotExist());
+    }
+
+    @Test
+    void reenviarConfirmacao_DeveResponderAceitoSemRevelarSeAContaExiste() throws Exception {
+        mockMvc.perform(post("/auth/confirmacao-email/reenviar")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"joao@example.com\"}"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.mensagem").exists());
+
+        verify(authController).reenviarConfirmacao("joao@example.com");
+    }
+
+    @Test
+    void reenviarConfirmacao_SemEmailValido_DeveResponder400() throws Exception {
+        mockMvc.perform(post("/auth/confirmacao-email/reenviar")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"nao-e-email\"}"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(authController);
+    }
+
+    @Test
+    void loginComEmailNaoConfirmado_DeveResponder403ComOrientacao() throws Exception {
+        when(authController.login(any(LoginRequest.class))).thenThrow(new EmailNaoConfirmadoException());
+
+        mockMvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"joao@example.com\",\"password\":\"senha123\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value(new EmailNaoConfirmadoException().getMessage()));
     }
 }

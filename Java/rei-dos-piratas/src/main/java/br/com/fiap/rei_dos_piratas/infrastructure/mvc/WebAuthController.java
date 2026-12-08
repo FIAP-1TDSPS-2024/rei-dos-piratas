@@ -44,8 +44,7 @@ public class WebAuthController {
     @PostMapping("/cadastro")
     public ResponseEntity<Void> cadastro(@Valid @RequestBody ClienteInDto cliente,
                                          HttpServletRequest request, HttpServletResponse response) {
-        cookies.emitir(controller.cadastrar(cliente), response);
-        csrf.saveToken(null, request, response);
+        controller.cadastrar(cliente);
         return ResponseEntity.status(201).cacheControl(CacheControl.noStore()).build();
     }
 

@@ -13,7 +13,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
-import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest
@@ -45,11 +44,13 @@ public class ClienteIntegrationTest {
                                  }
                                 """))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.cliente.id").exists())
-                .andExpect(jsonPath("$.cliente.user_name", is("jonasDasNeves")))
-                .andExpect(jsonPath("$.cliente.email", is("jonas@example.com")));
+                .andExpect(jsonPath("$.mensagem").exists());
 
+        // O cadastro com senha nao devolve o cliente nem tokens (sessao so depois de confirmar o e-mail).
         Page<Cliente> clientes = clienteRepository.listAll(0,10);
-        assert clientes.pageItems().get(0).getUsername().equals("jonasDasNeves");
+        Cliente criado = clientes.pageItems().get(0);
+        assert criado.getUsername().equals("jonasDasNeves");
+        assert criado.getEmail().equals("jonas@example.com");
+        assert !criado.emailConfirmado();
     }
 }

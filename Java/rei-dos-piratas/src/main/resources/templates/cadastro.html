@@ -127,7 +127,8 @@
         if (button) button.disabled = true;
         try {
             await window.webAuth.cadastrar(dados);
-            window.location.href = '/web/produtos';
+            // A conta so entra depois de confirmar o e-mail.
+            window.location.href = '/web/cadastro/confirmacao?enviado';
         } catch (err) {
             showError(err.message || 'Erro ao conectar. Tente novamente.');
         } finally {

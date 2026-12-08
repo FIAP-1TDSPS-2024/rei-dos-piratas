@@ -176,7 +176,7 @@ class WebAuthIntegrationTest {
     }
 
     @Test
-    void cadastroWebCriaSessaoComCookiesSemExporCredenciais() throws Exception {
+    void cadastroWebNaoAbreSessaoEOLoginEsperaAConfirmacaoDoEmail() throws Exception {
         csrf();
         var result = executar(post("/web/auth/cadastro").header(csrfHeader, csrfToken)
                 .contentType(MediaType.APPLICATION_JSON).content("""
@@ -185,10 +185,11 @@ class WebAuthIntegrationTest {
                  "cpf":"52998224725", "celular":"11987654321"}
                 """), 201);
         assertThat(result.getResponse().getContentAsString()).isEmpty();
-        assertThat(jar).containsKeys("jwt_token", "refresh_token", "auth_expires_at");
-        assertThat(jwt.extractIdentidade(jar.get("jwt_token").getValue()).tipo().name()).isEqualTo("CLIENTE");
+        assertThat(jar).doesNotContainKeys("jwt_token", "refresh_token", "auth_expires_at");
         csrf();
-        executar(post("/web/auth/refresh").header(csrfHeader, csrfToken), 204);
+        executar(post("/web/auth/login").header(csrfHeader, csrfToken).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"cadastro-web@example.com\",\"password\":\"SenhaSegura123\"}"), 403);
+        assertThat(jar).doesNotContainKeys("jwt_token", "refresh_token");
     }
 
     @Test

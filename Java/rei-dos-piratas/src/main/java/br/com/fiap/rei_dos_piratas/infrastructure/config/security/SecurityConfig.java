@@ -75,7 +75,7 @@ public class SecurityConfig {
                                 && CsrfFilter.DEFAULT_CSRF_MATCHER.matches(request)))
                 .authorizeHttpRequests(auth -> auth
                         // Público geral
-                        .requestMatchers("/auth/login", "/auth/cadastro", "/auth/refresh", "/error", "/health", "/",
+                        .requestMatchers("/auth/login", "/auth/cadastro", "/auth/refresh", "/auth/confirmacao-email/reenviar", "/error", "/health", "/",
                                 "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**", "/rastreio/webhook").permitAll()
                         // Logout precisa de autenticação mas deve ser acessível sem session
                         .requestMatchers("/auth/logout").authenticated()
@@ -90,6 +90,9 @@ public class SecurityConfig {
                         .requestMatchers("/web/login", "/web/cadastro", "/web/renovar", "/web/auth/**", "/assets/**").permitAll()
                         // Etapas do login com Google depois do callback (o token pendente vem de cookie HttpOnly)
                         .requestMatchers("/web/cadastro/google", "/web/login/google/**").permitAll()
+                        // Confirmacao do e-mail do cadastro (link do e-mail) e pedido de novo link; o POST exige CSRF
+                        .requestMatchers(HttpMethod.GET, "/web/cadastro/confirmar", "/web/cadastro/confirmacao").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/web/cadastro/confirmacao/reenviar").permitAll()
                         // Logout web — precisa estar autenticado (o filtro extrai o token do cookie)
                         .requestMatchers("/web/logout").authenticated()
                         // Gerenciamento de carrinho

@@ -125,8 +125,9 @@ Os erros seguem o `GlobalExceptionHandler`:
 
 | Método | Endpoint | Acesso | Descrição |
 |---|---|---|---|
-| POST | `/auth/login` | público | Login, que devolve o token e o refresh token |
-| POST | `/auth/cadastro` | público | Cadastro de cliente |
+| POST | `/auth/login` | público | Login, que devolve o token e o refresh token. Cliente que ainda não confirmou o e-mail recebe `403` |
+| POST | `/auth/cadastro` | público | Cadastro de cliente. Responde `201` sem tokens e envia um link de confirmação (24 h) para o e-mail; o login só funciona depois da confirmação |
+| POST | `/auth/confirmacao-email/reenviar` | público | Envia um novo link de confirmação (`{"email": ...}`). Responde `202` exista ou não a conta; repetir em menos de 1 minuto não envia outro |
 | POST | `/auth/refresh` | público | Renova o token pelo refresh token |
 | POST | `/auth/logout` | autenticado | Revoga a sessão |
 
@@ -336,7 +337,8 @@ Respostas do `POST /pedidos` com cartão:
 - **Público:**
   - `/web/produtos`, a vitrine;
   - `/web/login`;
-  - `/web/cadastro`, a criação de conta de cliente (ao concluir, o cliente já entra logado).
+  - `/web/cadastro`, a criação de conta de cliente. Ao concluir, o cliente recebe um e-mail com o link de confirmação (`/web/cadastro/confirmar?token=...`, válido por 24 horas) e só consegue entrar depois de abri-lo;
+  - `/web/cadastro/confirmacao`, o aviso de link enviado ou inválido, com o formulário para pedir um novo link.
   
   Ainda não há recuperação de senha.
 - **Cliente** (`/web/conta/**`):

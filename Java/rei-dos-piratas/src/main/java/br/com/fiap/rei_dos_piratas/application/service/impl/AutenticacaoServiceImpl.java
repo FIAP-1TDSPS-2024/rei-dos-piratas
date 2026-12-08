@@ -10,6 +10,7 @@ import br.com.fiap.rei_dos_piratas.application.service.TokenAcessoService;
 import br.com.fiap.rei_dos_piratas.domain.Enum.TipoConta;
 import br.com.fiap.rei_dos_piratas.domain.entity.*;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.CredenciaisInvalidasException;
+import br.com.fiap.rei_dos_piratas.domain.exceptions.EmailNaoConfirmadoException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.transaction.annotation.Transactional;
 import br.com.fiap.rei_dos_piratas.domain.repository.SessaoRepository;
@@ -57,6 +58,13 @@ public class AutenticacaoServiceImpl implements AutenticacaoService {
             conta.usuario().validarAcesso();
         } catch (CredenciaisInvalidasException e) {
             log.warn("[AUTENTICACAO] Login recusado - credenciais invalidas ou conta inativa");
+            throw e;
+        }
+        // So depois da senha conferida: quem nao sabe a senha nao descobre que a conta esta pendente.
+        try {
+            conta.usuario().exigirEmailConfirmado();
+        } catch (EmailNaoConfirmadoException e) {
+            log.warn("[AUTENTICACAO] Login recusado - e-mail nao confirmado, usuarioId={}", conta.identidade().id());
             throw e;
         }
         Resultado resultado = abrirSessao(conta, "LOGIN");

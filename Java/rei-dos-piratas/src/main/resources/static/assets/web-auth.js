@@ -102,6 +102,12 @@
                 headers: { 'Content-Type': 'application/json', [token.headerName]: token.token },
                 body: JSON.stringify({ email, password })
             });
+            if (response.status === 403) {
+                // Senha correta, mas o cadastro ainda nao abriu o link de confirmacao do e-mail.
+                const erro = new Error('Confirme seu e-mail para entrar. Enviamos um link para o endereço cadastrado.');
+                erro.emailNaoConfirmado = true;
+                throw erro;
+            }
             if (!response.ok) throw new Error('Credenciais inválidas. Verifique seu e-mail e senha.');
         };
         if (navigator.locks) return navigator.locks.request('rei-dos-piratas-auth', operation);

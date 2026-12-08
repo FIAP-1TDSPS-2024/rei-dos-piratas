@@ -258,6 +258,20 @@ class LoginExternoServiceImplTest {
     }
 
     @Test
+    void concluirCadastroCriaClienteComEmailJaConfirmadoPeloGoogle() {
+        when(contas.findByLoginExterno(any())).thenReturn(Optional.empty());
+        when(contas.findByEmail(any())).thenReturn(Optional.empty());
+        String token = tokenPendente(EtapaLoginExterno.COMPLETAR_CADASTRO);
+
+        service.concluirCadastro(token, dadosDoFormulario());
+
+        var captor = ArgumentCaptor.forClass(Cliente.class);
+        verify(autenticacao).cadastrar(captor.capture());
+        assertThat(captor.getValue().emailConfirmado()).isTrue();
+        assertThat(captor.getValue().getEmailConfirmadoEm()).isEqualTo(agora);
+    }
+
+    @Test
     void concluirCadastroDuasVezesComOMesmoTokenERecusado() {
         when(contas.findByLoginExterno(any())).thenReturn(Optional.empty());
         when(contas.findByEmail(any())).thenReturn(Optional.empty());
@@ -323,6 +337,21 @@ class LoginExternoServiceImplTest {
         verify(sessoes).salvar(any());
         assertThat(pendentes.dados).isEmpty();
         assertThat(mensagens()).doesNotContain("senha-certa", "luffy@gmail.com", "sub-luffy");
+    }
+
+    @Test
+    void confirmarVinculoConfirmaOEmailVerificadoPeloGoogle() {
+        Cliente pendente = clienteAtivo(7L, "hash");
+        when(contas.findByLoginExterno(any())).thenReturn(Optional.empty());
+        when(contas.findByEmail("luffy@gmail.com")).thenReturn(Optional.of(contaCliente(pendente)));
+        when(senhas.matches("senha-certa", "hash")).thenReturn(true);
+        String token = tokenPendente(EtapaLoginExterno.CONFIRMAR_VINCULO);
+
+        service.confirmarVinculo(token, "senha-certa");
+
+        var captor = ArgumentCaptor.forClass(Cliente.class);
+        verify(clientes).update(captor.capture());
+        assertThat(captor.getValue().getEmailConfirmadoEm()).isEqualTo(agora);
     }
 
     @Test

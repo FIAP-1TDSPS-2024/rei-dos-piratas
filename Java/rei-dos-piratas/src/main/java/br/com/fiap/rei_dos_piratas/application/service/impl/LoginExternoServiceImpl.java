@@ -101,6 +101,8 @@ public class LoginExternoServiceImpl implements LoginExternoService {
         Cliente cliente = new Cliente(dados.getUsername(), dados.getNomeCompleto(), identidade.email(), null,
                 dados.getDataNascimento(), dados.getSexo(), dados.getCpf(), dados.getCelular());
         cliente.vincular(identidade);
+        // O provedor ja verificou o e-mail (exigirEmailVerificado no entrar).
+        cliente.confirmarEmail(clock.instant());
 
         AutenticacaoService.Resultado resultado = autenticacao.cadastrar(cliente);
         pendentes.remover(pendente.getId());
@@ -126,6 +128,7 @@ public class LoginExternoServiceImpl implements LoginExternoService {
         cliente.validarAcesso();
 
         cliente.vincular(identidade);
+        cliente.confirmarEmail(clock.instant());
         clientes.update(cliente);
         pendentes.remover(pendente.getId());
         log.info("[LOGIN-EXTERNO] Vinculo confirmado - provedor={}, usuarioId={}",

@@ -1,5 +1,6 @@
 package br.com.fiap.rei_dos_piratas.infrastructure.mvc;
 
+import br.com.fiap.rei_dos_piratas.domain.exceptions.TokenInvalidoException;
 import br.com.fiap.rei_dos_piratas.interfaces.controller.AuthController;
 import br.com.fiap.rei_dos_piratas.infrastructure.security.AuthCookieService;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
@@ -40,7 +41,12 @@ public class LoginMvcController {
             @RequestParam(value = "error", required = false) String error,
             @RequestParam(value = "logout", required = false) String logout,
             @RequestParam(value = "google", required = false) String google,
+            @RequestParam(value = "confirmado", required = false) String confirmado,
             Model model) {
+
+        if (confirmado != null) {
+            model.addAttribute("confirmadoMessage", "E-mail confirmado! Entre com seu e-mail e senha.");
+        }
 
         if (google != null) {
             model.addAttribute("googleMessage", switch (google) {
@@ -64,6 +70,42 @@ public class LoginMvcController {
     @GetMapping("/web/cadastro")
     public String cadastroPage() {
         return "cadastro";
+    }
+
+    /**
+     * Link do e-mail de confirmacao. Redireciona logo (sem renderizar pagina com o token na URL, que vazaria
+     * pelo Referer); link invalido, expirado ou usado leva ao pedido de um novo.
+     */
+    @GetMapping("/web/cadastro/confirmar")
+    public String confirmarEmail(@RequestParam(value = "token", required = false) String token) {
+        if (token == null || token.isBlank()) {
+            return "redirect:/web/cadastro/confirmacao?link=invalido";
+        }
+        try {
+            controller.confirmarEmail(token);
+            return "redirect:/web/login?confirmado";
+        } catch (TokenInvalidoException e) {
+            return "redirect:/web/cadastro/confirmacao?link=invalido";
+        }
+    }
+
+    /** Aviso de link enviado (depois do cadastro), link invalido ou reenvio, com o formulario de novo link. */
+    @GetMapping("/web/cadastro/confirmacao")
+    public String confirmacaoPage(@RequestParam(value = "enviado", required = false) String enviado,
+                                  @RequestParam(value = "link", required = false) String link,
+                                  @RequestParam(value = "reenviado", required = false) String reenviado,
+                                  Model model) {
+        model.addAttribute("enviado", enviado != null);
+        model.addAttribute("linkInvalido", link != null);
+        model.addAttribute("reenviado", reenviado != null);
+        return "cadastro-confirmacao";
+    }
+
+    /** Mesma resposta exista ou nao a conta (nao revela cadastros). */
+    @PostMapping("/web/cadastro/confirmacao/reenviar")
+    public String reenviarConfirmacao(@RequestParam(value = "email", required = false) String email) {
+        controller.reenviarConfirmacao(email);
+        return "redirect:/web/cadastro/confirmacao?reenviado";
     }
 
     /**
