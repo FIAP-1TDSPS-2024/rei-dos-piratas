@@ -57,6 +57,7 @@ class PedidoFluxoIntegrationTest {
     CobrancaAppClient cobranca;
     @MockBean br.com.fiap.rei_dos_piratas.domain.gateway.GatewayNfe nfe;
     @MockBean io.awspring.cloud.s3.S3Template s3;
+    @MockBean br.com.fiap.rei_dos_piratas.domain.gateway.GatewayEmail gatewayEmail;
     @Autowired br.com.fiap.rei_dos_piratas.application.service.NotaFiscalService notasFiscais;
     @Autowired br.com.fiap.rei_dos_piratas.application.service.RastreioNfeService eventosNfe;
     TransactionTemplate tx;
@@ -120,6 +121,7 @@ class PedidoFluxoIntegrationTest {
     void limpar() {
         banco(() -> {
             sql("DELETE FROM EVENTOS_EXTERNOS WHERE origem='SYSVELOX'");
+            sql("DELETE FROM EMAILS WHERE cliente_id=9601");
             sql("DELETE FROM NOTAS_FISCAIS WHERE pedido_id IN (SELECT id FROM PEDIDOS WHERE cliente_id=9601)");
             sql("DELETE FROM ESTORNOS WHERE pagamento_id IN (SELECT id FROM PAGAMENTOS WHERE pedido_id IN (SELECT id FROM PEDIDOS WHERE cliente_id=9601))");
             sql("DELETE FROM PAGAMENTOS WHERE pedido_id IN (SELECT id FROM PEDIDOS WHERE cliente_id=9601)");
@@ -403,6 +405,39 @@ class PedidoFluxoIntegrationTest {
         assertThat((String) valor("SELECT id_documento FROM NOTAS_FISCAIS WHERE pedido_id="+criado.getId())).startsWith("nf_fluxo_");
         assertThat(valor("SELECT chave_idempotencia FROM NOTAS_FISCAIS WHERE pedido_id="+criado.getId()))
                 .isEqualTo("nfe-pedido-"+criado.getId());
+    }
+
+    @Test
+    void confirmacaoDoPagamentoEnviaUmEmailAoClienteComOsItensEOLinkDoPedido() {
+        Pedido criado = pedidos.fazerPedido(novoPedido(TipoPagamentoEnum.PIX));
+
+        pagar(criado);
+        // Evento seguinte do mesmo pagamento (fora de ordem ou repetido) não reenvia
+        pedidos.processarEventoCobranca(criado.getId(), eventoCobranca("PAYMENT_RECEIVED", pedidos.findById(criado.getId())));
+
+        var mensagem = org.mockito.ArgumentCaptor.forClass(br.com.fiap.rei_dos_piratas.domain.gateway.MensagemEmail.class);
+        verify(gatewayEmail, times(1)).enviar(mensagem.capture());
+        assertThat(mensagem.getValue().destino()).isEqualTo("fluxo@example.com");
+        assertThat(mensagem.getValue().assunto()).isEqualTo("Pedido nº " + criado.getId() + " confirmado");
+        assertThat(mensagem.getValue().html())
+                .contains("Produto Fluxo Completo")
+                .contains("https://loja.rei-dos-piratas.test/web/conta/pedidos/" + criado.getId())
+                .contains("PIX");
+        assertThat(valor("SELECT COUNT(*) FROM EMAILS WHERE pedido_id=" + criado.getId()
+                + " AND tipo='CONFIRMACAO_PEDIDO' AND data_envio IS NOT NULL")).isEqualTo(1L);
+    }
+
+    @Test
+    void falhaNoEnvioDoEmailNaoDesfazOPagamento() {
+        doThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.EnvioEmailException("SMTP indisponível"))
+                .when(gatewayEmail).enviar(any());
+        Pedido criado = pedidos.fazerPedido(novoPedido(TipoPagamentoEnum.PIX));
+
+        assertThatCode(() -> pagar(criado)).doesNotThrowAnyException();
+
+        assertThat(pedidos.findById(criado.getId()).getStatus()).isEqualTo(StatusEnum.PREPARANDO_ENVIO);
+        assertThat(valor("SELECT COUNT(*) FROM EMAILS WHERE pedido_id=" + criado.getId() + " AND data_envio IS NULL"))
+                .isEqualTo(1L);
     }
 
     @Test

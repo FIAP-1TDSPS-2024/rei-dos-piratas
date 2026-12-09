@@ -39,7 +39,10 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
+@org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
 class PedidoServiceImplTest {
+
+    private static final String URL_LOJA = "https://loja.test";
 
     private PedidoService pedidoService;
     private PedidoRepository pedidoRepository;
@@ -56,6 +59,7 @@ class PedidoServiceImplTest {
     private br.com.fiap.rei_dos_piratas.application.service.EstornoPagamentoService estornoPagamentoService;
     private br.com.fiap.rei_dos_piratas.application.service.EmissaoNotaFiscalService emissaoNotaFiscalService;
     private br.com.fiap.rei_dos_piratas.application.service.NotaFiscalService notaFiscalService;
+    private br.com.fiap.rei_dos_piratas.application.service.EmailService emailService;
 
     /** Executa na hora e registra se o trecho está dentro de uma transação. */
     static class ExecutorTransacionalFalso implements ExecutorTransacional {
@@ -97,6 +101,7 @@ class PedidoServiceImplTest {
         this.estornoPagamentoService = mock(br.com.fiap.rei_dos_piratas.application.service.EstornoPagamentoService.class);
         this.emissaoNotaFiscalService = mock(br.com.fiap.rei_dos_piratas.application.service.EmissaoNotaFiscalService.class);
         this.notaFiscalService = mock(br.com.fiap.rei_dos_piratas.application.service.NotaFiscalService.class);
+        this.emailService = mock(br.com.fiap.rei_dos_piratas.application.service.EmailService.class);
         this.pedidoService = servicoComBoletoVencendoEm(3);
     }
 
@@ -104,7 +109,7 @@ class PedidoServiceImplTest {
         RegraParcelamento regraParcelamento = new RegraParcelamento(new BigDecimal("100.00"), 3);
         return new PedidoServiceImpl(pedidoRepository, produtoRepository, enderecoService, dadosEmpresaRepository, freteService, gatewayFrete, clienteService, gatewayPagamento, usuarioAtual,
                 cartaoService, regraParcelamento, new RegraBoleto(diasVencimento), executor, estornoPagamentoService,
-                emissaoNotaFiscalService, notaFiscalService);
+                emissaoNotaFiscalService, notaFiscalService, emailService, URL_LOJA);
     }
 
     /** Cobrança de boleto criada: id, valor líquido e URL do PDF. */
@@ -2075,5 +2080,122 @@ class PedidoServiceImplTest {
         pedidoService.cancelarPedido(1L);
 
         verify(notaFiscalService, never()).cancelarNotaDeVenda(any(), any());
+    }
+
+    // ---- E-mail de confirmação do pedido (pagamento confirmado) ----
+
+    private SolicitacaoEmail emailEnviado() {
+        ArgumentCaptor<SolicitacaoEmail> captor = ArgumentCaptor.forClass(SolicitacaoEmail.class);
+        verify(emailService).enviar(captor.capture());
+        return captor.getValue();
+    }
+
+    @Test
+    void processarEventoCobranca_PagamentoConfirmadoEnviaAConfirmacaoDoPedidoAoCliente() {
+        // Arrange
+        Pedido pedido = pedidoDeCartaoAguardandoPagamento(1L, 10, 2);
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+        prepararCriacaoDeFrete();
+        ItemProdutoPedido item = pedido.getProdutosAdicionados().getFirst();
+
+        // Act
+        pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.CONFIRMADA, 1L));
+
+        // Assert
+        SolicitacaoEmail email = emailEnviado();
+        assertThat(email.destinatario()).isSameAs(pedido.getCliente());
+        assertThat(email.tipo()).isEqualTo(TipoEmailEnum.CONFIRMACAO_PEDIDO);
+        assertThat(email.pedidoId()).isEqualTo(1L);
+        assertThat(email.assunto()).isEqualTo("Pedido nº 1 confirmado");
+        assertThat(email.variaveis())
+                .containsEntry("numeroPedido", 1L)
+                .containsEntry("valorFrete", pedido.getValorFrete())
+                .containsEntry("valorTotal", pedido.getValorTotal())
+                .containsEntry("formaPagamento", "Cartão de crédito")
+                .containsEntry("linkPedido", "https://loja.test/web/conta/pedidos/1")
+                .containsEntry("itens", List.of(new ItemEmail("Produto Teste", 2, item.getPrecoUnitario())));
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"PIX, PIX", "BOLETO, Boleto", "CREDIT_CARD, Cartão de crédito"})
+    void processarEventoCobranca_ConfirmacaoDoPedidoInformaAFormaDePagamento(TipoPagamentoEnum tipo, String forma) {
+        Pedido pedido = pedidoAguardandoPagamento(tipo, 10);
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+        prepararCriacaoDeFrete();
+
+        pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.RECEBIDA, 1L));
+
+        assertThat(emailEnviado().variaveis()).containsEntry("formaPagamento", forma);
+    }
+
+    @Test
+    void processarEventoCobranca_ConfirmacaoDoPedidoEhEnviadaForaDaTransacao() {
+        Pedido pedido = pedidoDeCartaoAguardandoPagamento(1L, 10, 2);
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+        prepararCriacaoDeFrete();
+        List<Boolean> enviadoEmTransacao = new ArrayList<>();
+        when(emailService.enviar(any())).thenAnswer(inv -> {
+            enviadoEmTransacao.add(executor.dentroDeTransacao);
+            return null;
+        });
+
+        pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.CONFIRMADA, 1L));
+
+        assertThat(enviadoEmTransacao).containsExactly(false);
+    }
+
+    @Test
+    void processarEventoCobranca_FalhaNoEnvioDaConfirmacaoNaoDesfazOPagamentoNemANota() {
+        Pedido pedido = pedidoDeCartaoAguardandoPagamento(1L, 10, 2);
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+        prepararCriacaoDeFrete();
+        when(emailService.enviar(any())).thenThrow(
+                new br.com.fiap.rei_dos_piratas.domain.exceptions.EnvioEmailException("SMTP indisponível"));
+
+        assertThatCode(() -> pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.CONFIRMADA, 1L)))
+                .doesNotThrowAnyException();
+        assertThat(pedido.getStatus()).isEqualTo(StatusEnum.PREPARANDO_ENVIO);
+        verify(emissaoNotaFiscalService).emitirNotaDeVenda(1L);
+    }
+
+    @Test
+    void processarEventoCobranca_PagamentoRecebidoDePedidoJaLiberadoNaoReenviaAConfirmacao() {
+        Pedido pedido = pedidoDeCartaoAguardandoPagamento(1L, 10, 2);
+        pedido.setStatus(StatusEnum.PREPARANDO_ENVIO);
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+        when(pedidoRepository.update(any(Pedido.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.RECEBIDA, 1L));
+
+        verify(emailService, never()).enviar(any());
+    }
+
+    @Test
+    void processarEventoCobranca_PagamentoDePedidoCanceladoNaoEnviaConfirmacao() {
+        Pedido pedido = pedidoAguardandoPagamento(TipoPagamentoEnum.BOLETO, 10);
+        pedido.setStatus(StatusEnum.CANCELADO);
+        pedido.getPagamento().setValor(new BigDecimal("221.19"));
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+        when(pedidoRepository.update(any(Pedido.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.RECEBIDA, 1L));
+
+        verify(emailService, never()).enviar(any());
+    }
+
+    @Test
+    void processarEventoCobranca_LogDaConfirmacaoNaoExpoeDadosDoCliente(
+            org.springframework.boot.test.system.CapturedOutput saida) {
+        Pedido pedido = pedidoDeCartaoAguardandoPagamento(1L, 10, 2);
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+        prepararCriacaoDeFrete();
+        when(emailService.enviar(any())).thenThrow(
+                new br.com.fiap.rei_dos_piratas.domain.exceptions.EnvioEmailException("SMTP indisponível"));
+
+        pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.CONFIRMADA, 1L));
+
+        assertThat(saida.getOut()).contains("[EMAIL-PEDIDO]")
+                .doesNotContain(pedido.getCliente().getEmail())
+                .doesNotContain(pedido.getCliente().getNomeCompleto());
     }
 }

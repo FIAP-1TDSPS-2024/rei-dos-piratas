@@ -1,21 +1,7 @@
 package br.com.fiap.rei_dos_piratas.application.service.impl;
 
-import br.com.fiap.rei_dos_piratas.application.service.CartaoService;
-import br.com.fiap.rei_dos_piratas.application.service.ClienteService;
-import br.com.fiap.rei_dos_piratas.application.service.EmissaoNotaFiscalService;
-import br.com.fiap.rei_dos_piratas.application.service.NotaFiscalService;
-import br.com.fiap.rei_dos_piratas.application.service.EnderecoService;
-import br.com.fiap.rei_dos_piratas.application.service.EstornoPagamentoService;
-import br.com.fiap.rei_dos_piratas.application.service.FreteService;
-import br.com.fiap.rei_dos_piratas.application.service.PedidoService;
-import br.com.fiap.rei_dos_piratas.application.service.UsuarioAtualService;
-import br.com.fiap.rei_dos_piratas.domain.Enum.OrigemEstornoEnum;
-import br.com.fiap.rei_dos_piratas.domain.Enum.StatusEnum;
-import br.com.fiap.rei_dos_piratas.domain.Enum.StatusEstornoEnum;
-import br.com.fiap.rei_dos_piratas.domain.Enum.StatusPagamentoEnum;
-import br.com.fiap.rei_dos_piratas.domain.Enum.TipoConta;
-import br.com.fiap.rei_dos_piratas.domain.Enum.TipoEventoPagamento;
-import br.com.fiap.rei_dos_piratas.domain.Enum.TipoPagamentoEnum;
+import br.com.fiap.rei_dos_piratas.application.service.*;
+import br.com.fiap.rei_dos_piratas.domain.Enum.*;
 import br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal;
 import br.com.fiap.rei_dos_piratas.domain.entity.*;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.ApiExternaException;
@@ -68,11 +54,14 @@ public class PedidoServiceImpl implements PedidoService {
     private final EstornoPagamentoService estornoPagamentoService;
     private final EmissaoNotaFiscalService emissaoNotaFiscalService;
     private final NotaFiscalService notaFiscalService;
+    private final EmailService emailService;
+    private final String urlLoja;
 
     public PedidoServiceImpl(PedidoRepository repository, ProdutoRepository produtoRepository, EnderecoService enderecoService, DadosEmpresaRepository dadosEmpresaRepository, FreteService freteService, GatewayFrete gatewayFrete, ClienteService clienteService, GatewayPagamento gatewayPagamento, UsuarioAtualService usuarioAtual,
                              CartaoService cartaoService, RegraParcelamento regraParcelamento, RegraBoleto regraBoleto,
                              ExecutorTransacional executorTransacional, EstornoPagamentoService estornoPagamentoService,
-                             EmissaoNotaFiscalService emissaoNotaFiscalService, NotaFiscalService notaFiscalService) {
+                             EmissaoNotaFiscalService emissaoNotaFiscalService, NotaFiscalService notaFiscalService, EmailService emailService,
+                             String urlLoja) {
         this.emissaoNotaFiscalService = emissaoNotaFiscalService;
         this.notaFiscalService = notaFiscalService;
         this.cartaoService = cartaoService;
@@ -89,6 +78,8 @@ public class PedidoServiceImpl implements PedidoService {
         this.gatewayFrete = gatewayFrete;
         this.clienteService = clienteService;
         this.gatewayPagamento = gatewayPagamento;
+        this.emailService = emailService;
+        this.urlLoja = urlLoja;
     }
 
     @Override
@@ -355,8 +346,11 @@ public class PedidoServiceImpl implements PedidoService {
      * Libera o pedido pago para envio e solicita a nota de venda. O envio no Melhor Envio só é criado no
      * {@link #organizarPedidosParaEnvio}, com a nota autorizada. Só é chamado pelo evento de pagamento, dentro da
      * transação dele (por isso não tem {@code @Transactional} próprio).
+     *
+     * @return o e-mail de confirmação, montado aqui (cliente e itens são LAZY) e enviado depois do commit;
+     *         {@code null} se o pedido não estava aguardando pagamento
      */
-    private void pagarPedido(Long id) {
+    private SolicitacaoEmail pagarPedido(Long id) {
         log.info("Iniciando pagamento do pedido ID={}", id);
         Pedido pedido = this.findById(id);
 
@@ -366,12 +360,14 @@ public class PedidoServiceImpl implements PedidoService {
                 // Gravada junto com o pagamento; o envio ao emissor é feito depois do commit
                 pedido.setNotaFiscal(NotaFiscal.venda(id));
             }
+
             this.repository.update(pedido);
             log.info("Pedido ID={} pago e liberado para envio (PREPARANDO_ENVIO)", id);
-        } else {
-            log.warn("Tentativa de pagamento rejeitada: pedido ID={} está no status={}, esperado={}",
-                    id, pedido.getStatus(), StatusEnum.AGUARDANDO_PAGAMENTO);
+            return this.emailDeConfirmacao(pedido);
         }
+        log.warn("Tentativa de pagamento rejeitada: pedido ID={} está no status={}, esperado={}",
+                id, pedido.getStatus(), StatusEnum.AGUARDANDO_PAGAMENTO);
+        return null;
     }
 
     /**
@@ -764,7 +760,7 @@ public class PedidoServiceImpl implements PedidoService {
      * @return true quando o pagamento chegou para um pedido já cancelado e ainda não há estorno dele
      *         (o estorno é feito depois do commit, fora da transação do evento)
      */
-    private boolean registrarPagamento(Long pedidoId, StatusPagamentoEnum status, String idCobrancaDoEvento) {
+    private EfeitosEvento registrarPagamento(Long pedidoId, StatusPagamentoEnum status, String idCobrancaDoEvento) {
         Pedido pedido = this.findById(pedidoId);
         Pagamento pagamento = pedido.getPagamento();
         if (pagamento != null && pagamento.getIdCobranca() == null && idCobrancaDoEvento != null) {
@@ -784,8 +780,7 @@ public class PedidoServiceImpl implements PedidoService {
         this.repository.update(pedido);
 
         if (pedido.getStatus() == StatusEnum.AGUARDANDO_PAGAMENTO) {
-            this.pagarPedido(pedidoId);
-            return false;
+            return new EfeitosEvento(false, this.pagarPedido(pedidoId));
         }
         if (pedido.getStatus() == StatusEnum.CANCELADO && pagamento != null) {
             // Ex.: boleto compensado depois do vencimento. Não reativa (o estoque pode já ter sido vendido): estorna.
@@ -795,10 +790,10 @@ public class PedidoServiceImpl implements PedidoService {
             if (semEstornoAtivo && pago) {
                 log.warn("Pagamento recebido para pedido CANCELADO ID={} (cobrança {}) — estornando automaticamente",
                         pedidoId, pagamento.getIdCobranca());
-                return true;
+                return new EfeitosEvento(true, null);
             }
         }
-        return false;
+        return EfeitosEvento.NENHUM;
     }
 
     /** Estorno total do pagamento que chegou depois do cancelamento do pedido. */
@@ -845,13 +840,62 @@ public class PedidoServiceImpl implements PedidoService {
     public void processarEventoCobranca(Long pedidoId, EventoPagamento evento) {
         log.info("Processando evento de cobrança para pedido ID={} — evento={} ({})", pedidoId, evento.tipo(), evento.tipoOriginal());
 
-        boolean estornar = this.executorTransacional.emTransacao(() -> this.aplicarEventoCobranca(pedidoId, evento));
-        if (estornar) {
+        EfeitosEvento efeitos = this.executorTransacional.emTransacao(() -> this.aplicarEventoCobranca(pedidoId, evento));
+        if (efeitos.estornar()) {
             this.estornarPagamentoTardio(pedidoId);
         }
         if (evento.tipo() == TipoEventoPagamento.CONFIRMADA || evento.tipo() == TipoEventoPagamento.RECEBIDA) {
             this.emitirNotaDeVenda(pedidoId);
         }
+        if (efeitos.confirmacaoPedido() != null) {
+            this.enviarConfirmacaoDoPedido(pedidoId, efeitos.confirmacaoPedido());
+        }
+    }
+
+    /**
+     * O que o evento deixou para depois do commit: estorno do pagamento tardio e o e-mail de confirmação
+     * (só quando o evento liberou o pedido agora; evento repetido ou fora de ordem não reenvia).
+     */
+    private record EfeitosEvento(boolean estornar, SolicitacaoEmail confirmacaoPedido) {
+        static final EfeitosEvento NENHUM = new EfeitosEvento(false, null);
+    }
+
+    /** Fora de transação. Falha do provedor não desfaz o pagamento: o e-mail fica gravado sem data de envio. */
+    private void enviarConfirmacaoDoPedido(Long pedidoId, SolicitacaoEmail solicitacao) {
+        try {
+            this.emailService.enviar(solicitacao);
+            log.info("[EMAIL-PEDIDO] Confirmação enviada - pedido ID={}", pedidoId);
+        } catch (RuntimeException e) {
+            log.error("[EMAIL-PEDIDO] Falha ao enviar confirmação - pedido ID={}, erro={}",
+                    pedidoId, e.getClass().getSimpleName());
+        }
+    }
+
+    private SolicitacaoEmail emailDeConfirmacao(Pedido pedido) {
+        List<ItemEmail> itens = pedido.getProdutosAdicionados().stream()
+                .map(item -> new ItemEmail(item.getProduto().getNome(), item.getQuantidade(), item.getPrecoUnitario()))
+                .toList();
+        Map<String, Object> variaveis = new HashMap<>();
+        variaveis.put("numeroPedido", pedido.getId());
+        variaveis.put("itens", itens);
+        variaveis.put("valorFrete", pedido.getValorFrete());
+        variaveis.put("valorTotal", pedido.getValorTotal());
+        variaveis.put("formaPagamento", descricaoFormaPagamento(pedido.getTipoPagamento()));
+        variaveis.put("linkPedido", this.urlLoja + "/web/conta/pedidos/" + pedido.getId());
+        return new SolicitacaoEmail(pedido.getCliente(), TipoEmailEnum.CONFIRMACAO_PEDIDO,
+                "Pedido nº " + pedido.getId() + " confirmado", variaveis, pedido.getId(), List.of());
+    }
+
+    /** Pedido sem pagamento registrado (legado) fica sem a forma no e-mail, em vez de impedir a liberação. */
+    private static String descricaoFormaPagamento(TipoPagamentoEnum tipo) {
+        if (tipo == null) {
+            return null;
+        }
+        return switch (tipo) {
+            case PIX -> "PIX";
+            case BOLETO -> "Boleto";
+            case CREDIT_CARD -> "Cartão de crédito";
+        };
     }
 
     /**
@@ -867,7 +911,7 @@ public class PedidoServiceImpl implements PedidoService {
         }
     }
 
-    private boolean aplicarEventoCobranca(Long pedidoId, EventoPagamento evento) {
+    private EfeitosEvento aplicarEventoCobranca(Long pedidoId, EventoPagamento evento) {
         switch (evento.tipo()) {
             case RECEBIDA -> {
                 log.info("Pagamento recebido para pedido ID={}", pedidoId);
@@ -891,7 +935,7 @@ public class PedidoServiceImpl implements PedidoService {
             default ->
                     log.warn("Evento de cobrança sem tratamento recebido: event={}, pedido ID={}", evento.tipoOriginal(), pedidoId);
         }
-        return false;
+        return EfeitosEvento.NENHUM;
     }
 
     private void verificaEAtualizaEstoqueparaPedido(Pedido pedido) {
@@ -944,6 +988,4 @@ public class PedidoServiceImpl implements PedidoService {
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .add(pedido.getValorFrete());
     }
-
-
 }
