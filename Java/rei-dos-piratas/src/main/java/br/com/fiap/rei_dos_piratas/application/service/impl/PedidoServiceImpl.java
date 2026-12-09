@@ -518,7 +518,8 @@ public class PedidoServiceImpl implements PedidoService {
 
     @Transactional
     @Override
-    public void rastreioPedidoWebhook(Pedido pedido, EventoRastreio evento) {
+    public EfeitosRastreio rastreioPedidoWebhook(Pedido pedido, EventoRastreio evento) {
+        StatusEnum statusAnterior = pedido.getStatus();
 
         // Sempre atualiza o status de entrega com o status vindo do payload
         pedido.setStatusEnvio(evento.statusEnvio());
@@ -553,9 +554,15 @@ public class PedidoServiceImpl implements PedidoService {
                 break;
 
             case POSTADO:
-                // Encomenda postada → transita internamente para EM_TRANSITO
-                pedido.setStatus(StatusEnum.EM_TRANSITO);
-                log.info("Encomenda postada — pedido ID={} atualizado para EM_TRANSITO", pedido.getId());
+                // Encomenda postada → EM_TRANSITO, só a partir de uma etapa antes da postagem: evento atrasado
+                // (ex.: depois do entregue) não faz o status voltar
+                if (ANTES_DA_POSTAGEM.contains(pedido.getStatus())) {
+                    pedido.setStatus(StatusEnum.EM_TRANSITO);
+                    log.info("Encomenda postada — pedido ID={} atualizado para EM_TRANSITO", pedido.getId());
+                } else {
+                    log.warn("Postagem recebida para pedido ID={} no status={} — status mantido",
+                            pedido.getId(), pedido.getStatus());
+                }
                 break;
 
             case ENTREGUE:
@@ -612,6 +619,43 @@ public class PedidoServiceImpl implements PedidoService {
 
         this.repository.update(pedido);
         log.debug("Pedido ID={} persistido após processamento do evento '{}'", pedido.getId(), evento.tipoOriginal());
+        return new EfeitosRastreio(this.emailDeRastreio(pedido, statusAnterior, evento));
+    }
+
+    /**
+     * E-mail ao cliente só quando o evento muda o pedido agora: postado (vindo de uma etapa antes da postagem) ou
+     * entregue.
+     * Evento repetido ou fora de ordem não gera e-mail. Enviado pelo {@code RastreioService} depois do commit.
+     */
+    private SolicitacaoEmail emailDeRastreio(Pedido pedido, StatusEnum statusAnterior, EventoRastreio evento) {
+        if (evento.tipo() == TipoEventoRastreio.POSTADO && ANTES_DA_POSTAGEM.contains(statusAnterior)) {
+            Map<String, Object> variaveis = new HashMap<>();
+            variaveis.put("numeroPedido", pedido.getId());
+            variaveis.put("situacao", "Pedido enviado");
+            variaveis.put("codigoRastreio", evento.codigoRastreio());
+            variaveis.put("linkRastreio", evento.urlRastreio());
+            variaveis.put("linkPedido", this.linkPedido(pedido));
+            return new SolicitacaoEmail(pedido.getCliente(), TipoEmailEnum.ACOMPANHAMENTO_PEDIDO,
+                    "Pedido nº " + pedido.getId() + " enviado", variaveis, pedido.getId(), List.of());
+        }
+        if (evento.tipo() == TipoEventoRastreio.ENTREGUE && statusAnterior != StatusEnum.ENTREGUE) {
+            Map<String, Object> variaveis = new HashMap<>();
+            variaveis.put("numeroPedido", pedido.getId());
+            // Sem a data no evento, o dia em que a entrega foi informada (o modelo exige a data)
+            variaveis.put("dataEntrega", pedido.getDataEntrega() != null
+                    ? pedido.getDataEntrega() : LocalDate.now(ZoneId.of("America/Sao_Paulo")));
+            variaveis.put("linkPedido", this.linkPedido(pedido));
+            return new SolicitacaoEmail(pedido.getCliente(), TipoEmailEnum.ENTREGA_PEDIDO,
+                    "Pedido nº " + pedido.getId() + " entregue", variaveis, pedido.getId(), List.of());
+        }
+        return null;
+    }
+
+    private static final Set<StatusEnum> ANTES_DA_POSTAGEM = EnumSet.of(StatusEnum.PREPARANDO_ENVIO,
+            StatusEnum.AGUARDANDO_GERACAO_ETIQUETA, StatusEnum.AGUARDANDO_POSTAGEM);
+
+    private String linkPedido(Pedido pedido) {
+        return this.urlLoja + "/web/conta/pedidos/" + pedido.getId();
     }
 
     @Override
@@ -881,7 +925,7 @@ public class PedidoServiceImpl implements PedidoService {
         variaveis.put("valorFrete", pedido.getValorFrete());
         variaveis.put("valorTotal", pedido.getValorTotal());
         variaveis.put("formaPagamento", descricaoFormaPagamento(pedido.getTipoPagamento()));
-        variaveis.put("linkPedido", this.urlLoja + "/web/conta/pedidos/" + pedido.getId());
+        variaveis.put("linkPedido", this.linkPedido(pedido));
         return new SolicitacaoEmail(pedido.getCliente(), TipoEmailEnum.CONFIRMACAO_PEDIDO,
                 "Pedido nº " + pedido.getId() + " confirmado", variaveis, pedido.getId(), List.of());
     }

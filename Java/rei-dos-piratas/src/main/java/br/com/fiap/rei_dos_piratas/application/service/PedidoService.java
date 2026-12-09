@@ -25,7 +25,7 @@ public interface PedidoService {
     String organizarPedidosParaEnvio(List<Long> pedidos);
     Map<Long, String> gerarEtiquetasParaEnvio(List<Long> pedidos);
     String imprimirEtiquetasEnvio(List<Long> pedidos);
-    void rastreioPedidoWebhook(Pedido pedido, EventoRastreio evento);
+    EfeitosRastreio rastreioPedidoWebhook(Pedido pedido, EventoRastreio evento);
     Optional<Pedido> findByPedidoFrete(UUID pedidoFrete);
     Pedido cancelarPedido(Long id);
     QrCodePix obterQrCodeCobrancaPix(Long id);

@@ -451,6 +451,31 @@ class PedidoFluxoIntegrationTest {
     }
 
     @Test
+    void postagemEEntregaPeloWebhookEnviamUmEmailCadaAoCliente() throws Exception {
+        Pedido pedido = criar();
+        pagarEAutorizar(pedido);
+        pedidos.organizarPedidosParaEnvio(List.of(pedido.getId()));
+
+        evento(ida, "order.posted");
+        evento(ida, "order.posted");      // repetido: não reenvia
+        evento(ida, "order.delivered");
+        evento(ida, "order.delivered");   // repetido: não reenvia
+
+        var mensagens = org.mockito.ArgumentCaptor.forClass(br.com.fiap.rei_dos_piratas.domain.gateway.MensagemEmail.class);
+        verify(gatewayEmail, atLeastOnce()).enviar(mensagens.capture());
+        var enviado = mensagens.getAllValues().stream()
+                .filter(m -> m.assunto().equals("Pedido nº " + pedido.getId() + " enviado")).toList();
+        var entregue = mensagens.getAllValues().stream()
+                .filter(m -> m.assunto().equals("Pedido nº " + pedido.getId() + " entregue")).toList();
+        assertThat(enviado).singleElement().satisfies(m -> assertThat(m.html()).contains("TRACK123"));
+        assertThat(entregue).singleElement().satisfies(m -> assertThat(m.html())
+                .contains(LocalDate.now(ZoneId.of("America/Sao_Paulo"))
+                        .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))));
+        assertThat(valor("SELECT COUNT(*) FROM EMAILS WHERE pedido_id=" + pedido.getId()
+                + " AND tipo IN ('ACOMPANHAMENTO_PEDIDO','ENTREGA_PEDIDO') AND data_envio IS NOT NULL")).isEqualTo(2L);
+    }
+
+    @Test
     void falhaNoEnvioDoEmailNaoDesfazOPagamento() {
         doThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.EnvioEmailException("SMTP indisponível"))
                 .when(gatewayEmail).enviar(any());

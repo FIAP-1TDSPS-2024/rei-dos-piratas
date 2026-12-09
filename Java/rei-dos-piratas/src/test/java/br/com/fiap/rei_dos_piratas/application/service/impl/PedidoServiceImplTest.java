@@ -1,6 +1,7 @@
 package br.com.fiap.rei_dos_piratas.application.service.impl;
 
 import br.com.fiap.rei_dos_piratas.application.service.CartaoService;
+import br.com.fiap.rei_dos_piratas.application.service.EfeitosRastreio;
 import br.com.fiap.rei_dos_piratas.application.service.EnderecoService;
 import br.com.fiap.rei_dos_piratas.application.service.FreteService;
 import br.com.fiap.rei_dos_piratas.application.service.PedidoService;
@@ -1035,6 +1036,115 @@ class PedidoServiceImplTest {
         assertThat(pedido.getStatus()).isEqualTo(StatusEnum.ENTREGUE);
         assertThat(pedido.getDataEntrega()).isEqualTo(LocalDate.of(2026, 10, 23));
         assertThat(pedido.getTracking()).isEqualTo("TRACK123");
+    }
+
+    // ---- E-mails de rastreio (postado e entregue) ----
+
+    private EventoRastreio eventoRastreio(TipoEventoRastreio tipo, String codigo, String url, LocalDate dataEntrega) {
+        return new EventoRastreio(tipo, "order." + tipo.name().toLowerCase(), UUID.randomUUID(), "status", "PROTOCOLO",
+                codigo, url, dataEntrega);
+    }
+
+    private Pedido pedidoNoStatus(StatusEnum status) {
+        Pedido pedido = pedidoDoCliente(1L, criarCliente());
+        pedido.setStatus(status);
+        when(pedidoRepository.update(any(Pedido.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        return pedido;
+    }
+
+    /** No fluxo normal o pedido chega à postagem em AGUARDANDO_POSTAGEM (organizar → etiqueta → postagem). */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = StatusEnum.class,
+            names = {"PREPARANDO_ENVIO", "AGUARDANDO_GERACAO_ETIQUETA", "AGUARDANDO_POSTAGEM"})
+    void rastreioPedidoWebhook_PostadoDevolveEmailDeAcompanhamentoComORastreio(StatusEnum statusAntesDaPostagem) {
+        Pedido pedido = pedidoNoStatus(statusAntesDaPostagem);
+
+        EfeitosRastreio efeitos = pedidoService.rastreioPedidoWebhook(pedido,
+                eventoRastreio(TipoEventoRastreio.POSTADO, "BR123", "https://rastreio.test/BR123", null));
+
+        SolicitacaoEmail email = efeitos.email();
+        assertThat(email.destinatario()).isSameAs(pedido.getCliente());
+        assertThat(email.tipo()).isEqualTo(TipoEmailEnum.ACOMPANHAMENTO_PEDIDO);
+        assertThat(email.pedidoId()).isEqualTo(1L);
+        assertThat(email.assunto()).isEqualTo("Pedido nº 1 enviado");
+        assertThat(email.variaveis())
+                .containsEntry("numeroPedido", 1L)
+                .containsEntry("situacao", "Pedido enviado")
+                .containsEntry("codigoRastreio", "BR123")
+                .containsEntry("linkRastreio", "https://rastreio.test/BR123")
+                .containsEntry("linkPedido", "https://loja.test/web/conta/pedidos/1");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = StatusEnum.class, names = {"EM_TRANSITO", "ENTREGUE", "CANCELADO"})
+    void rastreioPedidoWebhook_PostadoComPedidoJaEnviadoNaoDevolveEmail(StatusEnum status) {
+        Pedido pedido = pedidoNoStatus(status);
+
+        EfeitosRastreio efeitos = pedidoService.rastreioPedidoWebhook(pedido,
+                eventoRastreio(TipoEventoRastreio.POSTADO, "BR123", null, null));
+
+        assertThat(efeitos.email()).isNull();
+    }
+
+    /** Evento fora de ordem (postado depois do entregue) não pode fazer o status voltar. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = StatusEnum.class, names = {"ENTREGUE", "CANCELADO"})
+    void rastreioPedidoWebhook_PostadoAtrasadoNaoRegrideOStatus(StatusEnum status) {
+        Pedido pedido = pedidoNoStatus(status);
+
+        pedidoService.rastreioPedidoWebhook(pedido, eventoRastreio(TipoEventoRastreio.POSTADO, "BR123", null, null));
+
+        assertThat(pedido.getStatus()).isEqualTo(status);
+    }
+
+    @Test
+    void rastreioPedidoWebhook_EntregueDevolveEmailDeEntregaComADataDoEvento() {
+        Pedido pedido = pedidoNoStatus(StatusEnum.EM_TRANSITO);
+
+        EfeitosRastreio efeitos = pedidoService.rastreioPedidoWebhook(pedido,
+                eventoRastreio(TipoEventoRastreio.ENTREGUE, "BR123", null, LocalDate.of(2026, 10, 23)));
+
+        SolicitacaoEmail email = efeitos.email();
+        assertThat(email.destinatario()).isSameAs(pedido.getCliente());
+        assertThat(email.tipo()).isEqualTo(TipoEmailEnum.ENTREGA_PEDIDO);
+        assertThat(email.pedidoId()).isEqualTo(1L);
+        assertThat(email.assunto()).isEqualTo("Pedido nº 1 entregue");
+        assertThat(email.variaveis())
+                .containsEntry("numeroPedido", 1L)
+                .containsEntry("dataEntrega", LocalDate.of(2026, 10, 23))
+                .containsEntry("linkPedido", "https://loja.test/web/conta/pedidos/1");
+    }
+
+    @Test
+    void rastreioPedidoWebhook_EntregueSemDataUsaODiaDeHojeNaLojaNoEmail() {
+        Pedido pedido = pedidoNoStatus(StatusEnum.EM_TRANSITO);
+
+        EfeitosRastreio efeitos = pedidoService.rastreioPedidoWebhook(pedido,
+                eventoRastreio(TipoEventoRastreio.ENTREGUE, "BR123", null, null));
+
+        assertThat(efeitos.email().variaveis())
+                .containsEntry("dataEntrega", LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo")));
+    }
+
+    @Test
+    void rastreioPedidoWebhook_EntregueRepetidoNaoDevolveEmail() {
+        Pedido pedido = pedidoNoStatus(StatusEnum.ENTREGUE);
+
+        EfeitosRastreio efeitos = pedidoService.rastreioPedidoWebhook(pedido,
+                eventoRastreio(TipoEventoRastreio.ENTREGUE, "BR123", null, LocalDate.of(2026, 10, 23)));
+
+        assertThat(efeitos.email()).isNull();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = TipoEventoRastreio.class, names = {"POSTADO", "ENTREGUE"},
+            mode = org.junit.jupiter.params.provider.EnumSource.Mode.EXCLUDE)
+    void rastreioPedidoWebhook_OutrosEventosNaoDevolvemEmail(TipoEventoRastreio tipo) {
+        Pedido pedido = pedidoNoStatus(StatusEnum.EM_TRANSITO);
+
+        EfeitosRastreio efeitos = pedidoService.rastreioPedidoWebhook(pedido, eventoRastreio(tipo, "BR123", null, null));
+
+        assertThat(efeitos.email()).isNull();
     }
 
     // ---- Boleto ----

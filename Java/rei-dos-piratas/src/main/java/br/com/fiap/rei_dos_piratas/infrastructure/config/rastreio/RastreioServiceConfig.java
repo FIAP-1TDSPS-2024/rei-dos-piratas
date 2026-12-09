@@ -1,6 +1,7 @@
 package br.com.fiap.rei_dos_piratas.infrastructure.config.rastreio;
 
 import br.com.fiap.rei_dos_piratas.application.service.DevolucaoService;
+import br.com.fiap.rei_dos_piratas.application.service.EmailService;
 import br.com.fiap.rei_dos_piratas.application.service.PedidoService;
 import br.com.fiap.rei_dos_piratas.application.service.RastreioService;
 import br.com.fiap.rei_dos_piratas.application.service.impl.RastreioServiceImpl;
@@ -15,8 +16,9 @@ import org.springframework.context.annotation.Configuration;
 public class RastreioServiceConfig {
 
     @Bean
-    public RastreioService rastreioService(PedidoService pedidoService, DevolucaoService devolucaoService) {
-        return new RastreioServiceImpl(pedidoService, devolucaoService);
+    public RastreioService rastreioService(PedidoService pedidoService, DevolucaoService devolucaoService,
+                                           EmailService emailService) {
+        return new RastreioServiceImpl(pedidoService, devolucaoService, emailService);
     }
 
     @Bean
