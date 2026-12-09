@@ -24,10 +24,12 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+@org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
 class NotaFiscalServiceImplTest {
 
     private static final String CHAVE = "35261145920661000173550010000001231000001234";
     private static final byte[] XML = "<nfeProc/>".getBytes();
+    private static final byte[] PDF = "%PDF-1.4".getBytes();
 
     /** Executa na hora e registra se o trecho está dentro de uma transação. */
     static class ExecutorTransacionalFalso implements ExecutorTransacional {
@@ -49,6 +51,7 @@ class NotaFiscalServiceImplTest {
     private GatewayNfe gatewayNfe;
     private GatewayArquivo arquivos;
     private ExecutorTransacionalFalso executor;
+    private br.com.fiap.rei_dos_piratas.application.service.EmailService emailService;
     private NotaFiscalServiceImpl service;
     private Pedido pedido;
 
@@ -63,10 +66,18 @@ class NotaFiscalServiceImplTest {
         when(devolucaoRepository.update(any())).thenAnswer(inv -> inv.getArgument(0));
         when(pedidoRepository.findByIdDocumentoNotaFiscal(any())).thenReturn(java.util.Optional.empty());
         when(devolucaoRepository.findByIdDocumentoNotaFiscal(any())).thenReturn(java.util.Optional.empty());
-        service = new NotaFiscalServiceImpl(pedidoRepository, devolucaoRepository, gatewayNfe, arquivos, executor);
+        emailService = mock(br.com.fiap.rei_dos_piratas.application.service.EmailService.class);
+        when(gatewayNfe.baixarDanfe(any())).thenReturn(PDF);
+        service = new NotaFiscalServiceImpl(pedidoRepository, devolucaoRepository, gatewayNfe, arquivos, executor,
+                emailService);
 
         pedido = new Pedido();
         pedido.setId(10L);
+        br.com.fiap.rei_dos_piratas.domain.entity.Cliente cliente = new br.com.fiap.rei_dos_piratas.domain.entity.Cliente();
+        cliente.setId(7L);
+        cliente.setNomeCompleto("Cliente da Nota");
+        cliente.setEmail("cliente.nota@example.com");
+        pedido.setCliente(cliente);
         NotaFiscal nota = NotaFiscal.venda(10L);
         nota.setDataSolicitacao(LocalDateTime.of(2026, 11, 30, 10, 0));
         nota.setIdDocumento("nf_123");
@@ -433,5 +444,189 @@ class NotaFiscalServiceImplTest {
         verify(pedidoRepository, never()).update(any());
         verify(devolucaoRepository, never()).update(any());
         verify(gatewayNfe, never()).baixarXml(any());
+    }
+
+    // ---- e-mail com a nota fiscal ----
+
+    private br.com.fiap.rei_dos_piratas.domain.entity.SolicitacaoEmail emailEnviado() {
+        var captor = org.mockito.ArgumentCaptor.forClass(br.com.fiap.rei_dos_piratas.domain.entity.SolicitacaoEmail.class);
+        verify(emailService).enviar(captor.capture());
+        return captor.getValue();
+    }
+
+    @Test
+    void autorizacaoPelaConsultaEnviaANotaAoClienteComODanfeAnexado() {
+        when(gatewayNfe.consultar("nf_123")).thenReturn(autorizada());
+        when(gatewayNfe.baixarXml("nf_123")).thenReturn(XML);
+
+        service.atualizarSituacao(10L);
+
+        var email = emailEnviado();
+        assertThat(email.destinatario()).isSameAs(pedido.getCliente());
+        assertThat(email.tipo()).isEqualTo(br.com.fiap.rei_dos_piratas.domain.Enum.TipoEmailEnum.NOTA_FISCAL);
+        assertThat(email.pedidoId()).isEqualTo(10L);
+        assertThat(email.assunto()).isEqualTo("Nota fiscal do pedido nº 10");
+        assertThat(email.variaveis())
+                .containsEntry("numeroPedido", 10L)
+                .containsEntry("numeroNota", 123)
+                .containsEntry("serie", 1)
+                .containsEntry("chaveAcesso", CHAVE)
+                .containsEntry("danfeAnexo", true);
+        assertThat(email.anexos()).singleElement().satisfies(anexo -> {
+            assertThat(anexo.nomeArquivo()).isEqualTo("nota-fiscal-pedido-10.pdf");
+            assertThat(anexo.tipoConteudo()).isEqualTo("application/pdf");
+            assertThat(anexo.conteudo()).isEqualTo(PDF);
+        });
+    }
+
+    @Test
+    void autorizacaoPorEventoTambemEnviaANota() {
+        when(pedidoRepository.findByIdDocumentoNotaFiscal("nf_123")).thenReturn(java.util.Optional.of(pedido));
+        when(gatewayNfe.baixarXml("nf_123")).thenReturn(XML);
+
+        service.processarEvento(eventoAutorizada("nf_123"));
+
+        assertThat(emailEnviado().tipo()).isEqualTo(br.com.fiap.rei_dos_piratas.domain.Enum.TipoEmailEnum.NOTA_FISCAL);
+    }
+
+    @Test
+    void danfeEEmailFicamForaDaTransacao() {
+        when(gatewayNfe.consultar("nf_123")).thenReturn(autorizada());
+        when(gatewayNfe.baixarXml("nf_123")).thenReturn(XML);
+        boolean[] dentro = {false};
+        when(gatewayNfe.baixarDanfe("nf_123")).thenAnswer(inv -> {
+            dentro[0] |= executor.dentroDeTransacao;
+            return PDF;
+        });
+        when(emailService.enviar(any())).thenAnswer(inv -> {
+            dentro[0] |= executor.dentroDeTransacao;
+            return null;
+        });
+
+        service.atualizarSituacao(10L);
+
+        verify(emailService).enviar(any());
+        assertThat(dentro[0]).isFalse();
+    }
+
+    @Test
+    void notaQueJaEstavaAutorizadaNaoReenviaOEmail() {
+        notaAutorizada();
+        when(gatewayNfe.consultar("nf_123")).thenReturn(autorizada());
+        when(gatewayNfe.baixarXml("nf_123")).thenReturn(XML);
+
+        service.atualizarSituacao(10L);
+
+        verify(emailService, never()).enviar(any());
+        verify(gatewayNfe, never()).baixarDanfe(any());
+    }
+
+    @Test
+    void notaDePedidoCanceladoNaoEnviaEmail() {
+        pedido.setStatus(br.com.fiap.rei_dos_piratas.domain.Enum.StatusEnum.CANCELADO);
+        when(gatewayNfe.consultar("nf_123")).thenReturn(autorizada());
+        when(gatewayNfe.baixarXml("nf_123")).thenReturn(XML);
+        when(gatewayNfe.cancelar(eq("nf_123"), eq(NotaFiscal.JUSTIFICATIVA_PEDIDO_CANCELADO)))
+                .thenReturn(new NotaFiscalCancelada("nf_123", CANCELADA));
+
+        service.atualizarSituacao(10L);
+
+        verify(emailService, never()).enviar(any());
+    }
+
+    @Test
+    void notaDeDevolucaoNaoEnviaEmail() {
+        NotaFiscal venda = NotaFiscal.venda(10L);
+        venda.setIdDocumento("nf_123");
+        venda.aplicarSituacao(autorizada());
+        NotaFiscal notaDevolucao = NotaFiscal.devolucao(venda, 5L);
+        notaDevolucao.setDataSolicitacao(LocalDateTime.of(2026, 11, 30, 10, 0));
+        notaDevolucao.setIdDocumento("nf_dev");
+        notaDevolucao.setStatus(PROCESSANDO);
+        br.com.fiap.rei_dos_piratas.domain.entity.Devolucao devolucao = new br.com.fiap.rei_dos_piratas.domain.entity.Devolucao();
+        devolucao.setId(5L);
+        devolucao.setNotaFiscal(notaDevolucao);
+        when(devolucaoRepository.findByIdDocumentoNotaFiscal("nf_dev")).thenReturn(java.util.Optional.of(devolucao));
+        when(devolucaoRepository.findById(5L)).thenReturn(devolucao);
+        when(gatewayNfe.baixarXml("nf_dev")).thenReturn(XML);
+
+        service.processarEvento(eventoAutorizada("nf_dev"));
+
+        verify(emailService, never()).enviar(any());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = StatusNotaFiscalEnum.class, names = {"REJEITADA", "ERRO", "CONTINGENCIA"})
+    void notaQueNaoFoiAutorizadaNaoEnviaEmail(StatusNotaFiscalEnum status) {
+        when(gatewayNfe.consultar("nf_123")).thenReturn(
+                new SituacaoNotaFiscal("nf_123", status, 123, 1, CHAVE, null, "778", "motivo"));
+
+        service.atualizarSituacao(10L);
+
+        verify(emailService, never()).enviar(any());
+    }
+
+    @Test
+    void notaEmContingenciaQueEAutorizadaDepoisEnviaOEmail() {
+        pedido.getNotaFiscal().aplicarSituacao(new SituacaoNotaFiscal("nf_123", CONTINGENCIA, 123, 1, CHAVE, null, null, null));
+        when(gatewayNfe.consultar("nf_123")).thenReturn(autorizada());
+        when(gatewayNfe.baixarXml("nf_123")).thenReturn(XML);
+
+        service.atualizarSituacao(10L);
+
+        verify(emailService).enviar(any());
+    }
+
+    /** Na próxima tentativa a nota já está autorizada e o e-mail não seria gerado de novo. */
+    @Test
+    void falhaAoGuardarOXmlNaoImpedeOEmailDaNota() {
+        when(gatewayNfe.consultar("nf_123")).thenReturn(autorizada());
+        when(gatewayNfe.baixarXml("nf_123")).thenReturn(XML);
+        doThrow(new ArmazenamentoArquivoException("indisponível")).when(arquivos).salvar(any(), any(), any());
+
+        assertThatThrownBy(() -> service.atualizarSituacao(10L)).isInstanceOf(ArmazenamentoArquivoException.class);
+
+        verify(emailService).enviar(any());
+    }
+
+    @Test
+    void danfeIndisponivelEnviaOEmailSemAnexo() {
+        when(gatewayNfe.consultar("nf_123")).thenReturn(autorizada());
+        when(gatewayNfe.baixarXml("nf_123")).thenReturn(XML);
+        when(gatewayNfe.baixarDanfe("nf_123")).thenThrow(new NotaFiscalSemRespostaException("sem resposta"));
+
+        service.atualizarSituacao(10L);
+
+        var email = emailEnviado();
+        assertThat(email.anexos()).isEmpty();
+        assertThat(email.variaveis()).containsEntry("danfeAnexo", false);
+    }
+
+    @Test
+    void falhaNoEnvioDoEmailNaoAfetaANotaNemOXml() {
+        when(gatewayNfe.consultar("nf_123")).thenReturn(autorizada());
+        when(gatewayNfe.baixarXml("nf_123")).thenReturn(XML);
+        when(emailService.enviar(any())).thenThrow(
+                new br.com.fiap.rei_dos_piratas.domain.exceptions.EnvioEmailException("SMTP indisponível"));
+
+        org.assertj.core.api.Assertions.assertThatCode(() -> service.atualizarSituacao(10L)).doesNotThrowAnyException();
+
+        assertThat(pedido.getNotaFiscal().getStatus()).isEqualTo(AUTORIZADA);
+        assertThat(pedido.getNotaFiscal().getChaveXml()).isEqualTo("notas-fiscais/2026/" + CHAVE + ".xml");
+    }
+
+    @Test
+    void logDoEmailDaNotaNaoExpoeDadosDoCliente(org.springframework.boot.test.system.CapturedOutput saida) {
+        when(gatewayNfe.consultar("nf_123")).thenReturn(autorizada());
+        when(gatewayNfe.baixarXml("nf_123")).thenReturn(XML);
+        when(gatewayNfe.baixarDanfe("nf_123")).thenThrow(new NotaFiscalSemRespostaException("sem resposta"));
+        when(emailService.enviar(any())).thenThrow(
+                new br.com.fiap.rei_dos_piratas.domain.exceptions.EnvioEmailException("SMTP indisponível"));
+
+        service.atualizarSituacao(10L);
+
+        assertThat(saida.getOut()).contains("[EMAIL-NFE]")
+                .doesNotContain("cliente.nota@example.com")
+                .doesNotContain("Cliente da Nota");
     }
 }

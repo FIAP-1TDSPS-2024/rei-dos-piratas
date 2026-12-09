@@ -1,7 +1,10 @@
 package br.com.fiap.rei_dos_piratas.application.service.impl;
 
+import br.com.fiap.rei_dos_piratas.application.service.EmailService;
 import br.com.fiap.rei_dos_piratas.application.service.NotaFiscalService;
 import br.com.fiap.rei_dos_piratas.domain.Enum.StatusEnum;
+import br.com.fiap.rei_dos_piratas.domain.Enum.TipoEmailEnum;
+import br.com.fiap.rei_dos_piratas.domain.entity.SolicitacaoEmail;
 import br.com.fiap.rei_dos_piratas.domain.entity.Devolucao;
 import br.com.fiap.rei_dos_piratas.domain.entity.Pedido;
 import br.com.fiap.rei_dos_piratas.domain.entity.fiscal.EventoNfe;
@@ -13,6 +16,9 @@ import br.com.fiap.rei_dos_piratas.domain.repository.DevolucaoRepository;
 import br.com.fiap.rei_dos_piratas.domain.repository.PedidoRepository;
 import lombok.extern.slf4j.Slf4j;
 
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 
 /**
@@ -23,21 +29,25 @@ import java.util.NoSuchElementException;
 public class NotaFiscalServiceImpl implements NotaFiscalService {
 
     private static final String TIPO_XML = "application/xml";
+    private static final String TIPO_PDF = "application/pdf";
 
     private final PedidoRepository pedidoRepository;
     private final DevolucaoRepository devolucaoRepository;
     private final GatewayNfe gatewayNfe;
     private final GatewayArquivo arquivos;
     private final ExecutorTransacional executorTransacional;
+    private final EmailService emailService;
 
     public NotaFiscalServiceImpl(PedidoRepository pedidoRepository,
                                  DevolucaoRepository devolucaoRepository,
-                                 GatewayNfe gatewayNfe, GatewayArquivo arquivos, ExecutorTransacional executorTransacional) {
+                                 GatewayNfe gatewayNfe, GatewayArquivo arquivos, ExecutorTransacional executorTransacional,
+                                 EmailService emailService) {
         this.pedidoRepository = pedidoRepository;
         this.devolucaoRepository = devolucaoRepository;
         this.gatewayNfe = gatewayNfe;
         this.arquivos = arquivos;
         this.executorTransacional = executorTransacional;
+        this.emailService = emailService;
     }
 
     @Override
@@ -79,8 +89,14 @@ public class NotaFiscalServiceImpl implements NotaFiscalService {
                 .orElse(null);
     }
 
-    /** Depois de gravar a situação: guarda o XML e cancela a nota de pedido cancelado, fora de transação. */
+    /** Depois de gravar a situação, fora de transação: envia a nota ao cliente, guarda o XML e cancela a nota de pedido cancelado. */
     private void concluir(String idDocumento, ProximosPassos passos) {
+        // Primeiro o e-mail: ele não lança exceção, e a falha do XML (que sobe para nova tentativa) não pode
+        // impedi-lo, porque na próxima tentativa a nota já está autorizada e o e-mail não é gerado de novo
+        if (passos.emailNotaFiscal() != null) {
+            this.enviarNotaAoCliente(idDocumento, passos.pedidoId(), passos.emailNotaFiscal());
+        }
+
         if (passos.chaveXml() != null) {
             // Falha aqui deixa a nota autorizada sem XML: a próxima consulta ou evento tenta guardar de novo
             byte[] xml = this.gatewayNfe.baixarXml(idDocumento);
@@ -96,10 +112,54 @@ public class NotaFiscalServiceImpl implements NotaFiscalService {
     }
 
     /**
-     * O que fazer depois de aplicar a situação: guardar o XML (chave) e/ou cancelar a nota. A nota é do pedido
-     * ({@code pedidoId}) ou da devolução ({@code devolucaoId}).
+     * Fora de transação. DANFE indisponível não impede o e-mail (vai sem anexo; o cliente baixa na área da conta).
+     * Falha no envio não desfaz a nota nem faz o evento ser reprocessado: o e-mail fica gravado sem data de envio.
      */
-    private record ProximosPassos(Long pedidoId, Long devolucaoId, String chaveXml, boolean cancelarNotaDoPedido) {}
+    private void enviarNotaAoCliente(String idDocumento, Long pedidoId, SolicitacaoEmail semAnexo) {
+        SolicitacaoEmail solicitacao;
+        try {
+            byte[] danfe = this.gatewayNfe.baixarDanfe(idDocumento);
+            AnexoEmail anexo = new AnexoEmail("nota-fiscal-pedido-" + pedidoId + ".pdf", TIPO_PDF, danfe);
+            solicitacao = comDanfe(semAnexo, true, List.of(anexo));
+        } catch (RuntimeException e) {
+            log.warn("[EMAIL-NFE] DANFE indisponível, enviando sem anexo - pedido ID={}, erro={}",
+                    pedidoId, e.getClass().getSimpleName());
+            solicitacao = comDanfe(semAnexo, false, List.of());
+        }
+
+        try {
+            this.emailService.enviar(solicitacao);
+            log.info("[EMAIL-NFE] Nota fiscal enviada - pedido ID={}", pedidoId);
+        } catch (RuntimeException e) {
+            log.error("[EMAIL-NFE] Falha ao enviar nota fiscal - pedido ID={}, erro={}",
+                    pedidoId, e.getClass().getSimpleName());
+        }
+    }
+
+    private static SolicitacaoEmail comDanfe(SolicitacaoEmail base, boolean danfeAnexo, List<AnexoEmail> anexos) {
+        Map<String, Object> variaveis = new HashMap<>(base.variaveis());
+        variaveis.put("danfeAnexo", danfeAnexo);
+        return new SolicitacaoEmail(base.destinatario(), base.tipo(), base.assunto(), variaveis, base.pedidoId(), anexos);
+    }
+
+    /** Montado na transação que autorizou a nota; o DANFE é anexado depois do commit. */
+    private static SolicitacaoEmail emailDaNota(Pedido pedido, NotaFiscal nota) {
+        Map<String, Object> variaveis = new HashMap<>();
+        variaveis.put("numeroPedido", pedido.getId());
+        variaveis.put("numeroNota", nota.getNumero());
+        variaveis.put("serie", nota.getSerie());
+        variaveis.put("chaveAcesso", nota.getChaveAcesso());
+        return new SolicitacaoEmail(pedido.getCliente(), TipoEmailEnum.NOTA_FISCAL,
+                "Nota fiscal do pedido nº " + pedido.getId(), variaveis, pedido.getId(), List.of());
+    }
+
+    /**
+     * O que fazer depois de aplicar a situação: guardar o XML (chave), cancelar a nota e/ou enviar a nota ao cliente
+     * (só quando a nota de venda foi autorizada agora). A nota é do pedido ({@code pedidoId}) ou da devolução
+     * ({@code devolucaoId}).
+     */
+    private record ProximosPassos(Long pedidoId, Long devolucaoId, String chaveXml, boolean cancelarNotaDoPedido,
+                                  SolicitacaoEmail emailNotaFiscal) {}
 
     @Override
     public void cancelarNotaDeVenda(Long pedidoId, String justificativa) {
@@ -154,12 +214,16 @@ public class NotaFiscalServiceImpl implements NotaFiscalService {
 
     private ProximosPassos aplicarSituacaoNoPedido(Pedido pedido, SituacaoNotaFiscal situacao) {
         NotaFiscal nota = pedido.getNotaFiscal();
+        boolean jaAutorizada = nota.autorizada();
         nota.aplicarSituacao(situacao);
         this.pedidoRepository.update(pedido);
         log.info("[NFE] Situação da nota do pedido ID={} atualizada: status={}", pedido.getId(), nota.getStatus());
+        boolean pedidoCancelado = pedido.getStatus() == StatusEnum.CANCELADO;
+        boolean autorizadaAgora = !jaAutorizada && nota.autorizada();
         return new ProximosPassos(pedido.getId(), null,
                 nota.precisaGuardarXml() ? nota.chaveArquivoXml() : null,
-                pedido.getStatus() == StatusEnum.CANCELADO && nota.autorizada());
+                pedidoCancelado && nota.autorizada(),
+                autorizadaAgora && !pedidoCancelado ? emailDaNota(pedido, nota) : null);
     }
 
     private ProximosPassos aplicarSituacaoNaDevolucao(Devolucao devolucao, SituacaoNotaFiscal situacao) {
@@ -168,7 +232,7 @@ public class NotaFiscalServiceImpl implements NotaFiscalService {
         this.devolucaoRepository.update(devolucao);
         log.info("[NFE] Situação da nota da devolução ID={} atualizada: status={}", devolucao.getId(), nota.getStatus());
         return new ProximosPassos(null, devolucao.getId(),
-                nota.precisaGuardarXml() ? nota.chaveArquivoXml() : null, false);
+                nota.precisaGuardarXml() ? nota.chaveArquivoXml() : null, false, null);
     }
 
     /** Relê o dono da nota (pedido ou devolução) e grava a chave do XML, se ainda não tiver. */

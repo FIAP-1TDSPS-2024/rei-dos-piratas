@@ -1,5 +1,6 @@
 package br.com.fiap.rei_dos_piratas.infrastructure.config.fiscal;
 
+import br.com.fiap.rei_dos_piratas.application.service.EmailService;
 import br.com.fiap.rei_dos_piratas.application.service.NotaFiscalService;
 import br.com.fiap.rei_dos_piratas.application.service.impl.NotaFiscalServiceImpl;
 import br.com.fiap.rei_dos_piratas.domain.gateway.ExecutorTransacional;
@@ -24,11 +25,12 @@ public class NotaFiscalServiceConfig {
                                                GatewayNfe gatewayNfe,
                                                S3Template s3Template,
                                                @Value("${aws.s3.bucket-name-notas:}") String bucketNotas,
-                                               ExecutorTransacional executorTransacional) {
+                                               ExecutorTransacional executorTransacional,
+                                               EmailService emailService) {
         GatewayUploadArquivo armazenamentoNotas = new GatewayUploadArquivo(
                 s3Template, bucketNotas, "notas fiscais", "S3_BUCKET_NAME_NOTAS_FISCAIS");
         return new NotaFiscalServiceImpl(pedidoRepository, devolucaoRepository, gatewayNfe, armazenamentoNotas,
-                executorTransacional);
+                executorTransacional, emailService);
     }
 
     @Bean

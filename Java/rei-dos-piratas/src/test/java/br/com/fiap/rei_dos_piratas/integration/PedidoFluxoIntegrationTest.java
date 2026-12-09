@@ -428,6 +428,29 @@ class PedidoFluxoIntegrationTest {
     }
 
     @Test
+    void autorizacaoDaNotaEnviaUmEmailComODanfeAnexado() {
+        when(nfe.baixarDanfe(any())).thenReturn("%PDF-1.4".getBytes());
+        Pedido criado = pedidos.fazerPedido(novoPedido(TipoPagamentoEnum.PIX));
+        pagar(criado);
+
+        autorizarNota(criado);
+        // Nova consulta da nota já autorizada não reenvia
+        notasFiscais.atualizarSituacao(criado.getId());
+
+        var mensagens = org.mockito.ArgumentCaptor.forClass(br.com.fiap.rei_dos_piratas.domain.gateway.MensagemEmail.class);
+        verify(gatewayEmail, times(2)).enviar(mensagens.capture());
+        var mensagemDaNota = mensagens.getAllValues().get(1);
+        assertThat(mensagemDaNota.assunto()).isEqualTo("Nota fiscal do pedido nº " + criado.getId());
+        assertThat(mensagemDaNota.html()).contains("35261145920661000173550010000001231000001234");
+        assertThat(mensagemDaNota.anexos()).singleElement().satisfies(anexo -> {
+            assertThat(anexo.nomeArquivo()).isEqualTo("nota-fiscal-pedido-" + criado.getId() + ".pdf");
+            assertThat(anexo.tipoConteudo()).isEqualTo("application/pdf");
+        });
+        assertThat(valor("SELECT COUNT(*) FROM EMAILS WHERE pedido_id=" + criado.getId()
+                + " AND tipo='NOTA_FISCAL' AND anexo = true AND data_envio IS NOT NULL")).isEqualTo(1L);
+    }
+
+    @Test
     void falhaNoEnvioDoEmailNaoDesfazOPagamento() {
         doThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.EnvioEmailException("SMTP indisponível"))
                 .when(gatewayEmail).enviar(any());
