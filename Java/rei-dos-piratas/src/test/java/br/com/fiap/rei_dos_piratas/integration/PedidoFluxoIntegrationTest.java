@@ -476,6 +476,24 @@ class PedidoFluxoIntegrationTest {
     }
 
     @Test
+    void cancelamentoDoPedidoPagoEnviaEmailComOValorEstornado() {
+        when(cobranca.estornarCobranca(any(), any())).thenReturn(new EstornoCobrancaResponseDto(
+                "pay", "CONFIRMED", List.of(new EstornoCobrancaResponseDto.Estorno("PENDING", new BigDecimal("99.95"), null))));
+        Pedido criado = criar();
+        pagar(criado);
+
+        pedidos.cancelarPedido(criado.getId());
+
+        var mensagens = org.mockito.ArgumentCaptor.forClass(br.com.fiap.rei_dos_piratas.domain.gateway.MensagemEmail.class);
+        verify(gatewayEmail, atLeastOnce()).enviar(mensagens.capture());
+        assertThat(mensagens.getAllValues().stream()
+                .filter(m -> m.assunto().equals("Pedido nº " + criado.getId() + " cancelado")).toList())
+                .singleElement().satisfies(m -> assertThat(m.html()).contains("99,95"));
+        assertThat(valor("SELECT COUNT(*) FROM EMAILS WHERE pedido_id=" + criado.getId()
+                + " AND tipo='CANCELAMENTO_PEDIDO' AND data_envio IS NOT NULL")).isEqualTo(1L);
+    }
+
+    @Test
     void falhaNoEnvioDoEmailNaoDesfazOPagamento() {
         doThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.EnvioEmailException("SMTP indisponível"))
                 .when(gatewayEmail).enviar(any());

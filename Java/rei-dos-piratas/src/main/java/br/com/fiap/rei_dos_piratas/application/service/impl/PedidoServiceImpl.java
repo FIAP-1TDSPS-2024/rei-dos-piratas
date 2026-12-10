@@ -700,6 +700,7 @@ public class PedidoServiceImpl implements PedidoService {
             if (pedido.getNotaFiscal() != null && pedido.getNotaFiscal().autorizada()) {
                 this.cancelarNotaDeVenda(id);
             }
+            this.enviarEmailDeCancelamento(pedido, pagamento.getValor());
             return cancelado;
         }
 
@@ -721,7 +722,31 @@ public class PedidoServiceImpl implements PedidoService {
                         pagamento.getIdCobranca(), id, e.getMessage());
             }
         }
+        this.enviarEmailDeCancelamento(pedido, null);
         return pedidoCancelado;
+    }
+
+    /**
+     * No fim do cancelamento, com tudo gravado (o método não tem transação aberta aqui). Falha no envio não sobe:
+     * o pedido já foi cancelado (e estornado, se pago); o e-mail fica gravado sem data de envio.
+     *
+     * @param valorEstorno valor estornado, quando havia pagamento; {@code null} se não havia
+     */
+    private void enviarEmailDeCancelamento(Pedido pedido, BigDecimal valorEstorno) {
+        Map<String, Object> variaveis = new HashMap<>();
+        variaveis.put("numeroPedido", pedido.getId());
+        variaveis.put("linkPedido", this.linkPedido(pedido));
+        if (valorEstorno != null) {
+            variaveis.put("valorEstorno", valorEstorno);
+        }
+        try {
+            this.emailService.enviar(new SolicitacaoEmail(pedido.getCliente(), TipoEmailEnum.CANCELAMENTO_PEDIDO,
+                    "Pedido nº " + pedido.getId() + " cancelado", variaveis, pedido.getId(), List.of()));
+            log.info("[EMAIL-PEDIDO] Cancelamento enviado - pedido ID={}", pedido.getId());
+        } catch (RuntimeException e) {
+            log.error("[EMAIL-PEDIDO] Falha ao enviar cancelamento - pedido ID={}, erro={}",
+                    pedido.getId(), e.getClass().getSimpleName());
+        }
     }
 
     /**

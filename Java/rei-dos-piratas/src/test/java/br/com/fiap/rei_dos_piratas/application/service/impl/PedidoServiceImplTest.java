@@ -2308,4 +2308,92 @@ class PedidoServiceImplTest {
                 .doesNotContain(pedido.getCliente().getEmail())
                 .doesNotContain(pedido.getCliente().getNomeCompleto());
     }
+
+    // ---- E-mail de cancelamento do pedido ----
+
+    private void estornoRegistraNoPedido(Pedido pedido) {
+        when(estornoPagamentoService.estornar(eq(1L), any(), any())).thenAnswer(inv -> {
+            java.util.function.Function<Pedido, Estorno> registrar = inv.getArgument(1);
+            registrar.apply(pedido);
+            return pedido;
+        });
+    }
+
+    @Test
+    void cancelarPedido_NaoPagoEnviaEmailDeCancelamentoSemEstorno() {
+        Pedido pedido = pedidoParaCancelar(StatusEnum.AGUARDANDO_PAGAMENTO, StatusPagamentoEnum.PENDENTE, "pay_p");
+
+        pedidoService.cancelarPedido(1L);
+
+        SolicitacaoEmail email = emailEnviado();
+        assertThat(email.destinatario()).isSameAs(pedido.getCliente());
+        assertThat(email.tipo()).isEqualTo(TipoEmailEnum.CANCELAMENTO_PEDIDO);
+        assertThat(email.pedidoId()).isEqualTo(1L);
+        assertThat(email.assunto()).isEqualTo("Pedido nº 1 cancelado");
+        assertThat(email.variaveis())
+                .containsEntry("numeroPedido", 1L)
+                .containsEntry("linkPedido", "https://loja.test/web/conta/pedidos/1")
+                .doesNotContainKey("valorEstorno");
+    }
+
+    @Test
+    void cancelarPedido_PagoEnviaEmailComOValorEstornado() {
+        Pedido pedido = pedidoParaCancelar(StatusEnum.PREPARANDO_ENVIO, StatusPagamentoEnum.RECEBIDO, "pay_r");
+        estornoRegistraNoPedido(pedido);
+
+        pedidoService.cancelarPedido(1L);
+
+        assertThat(emailEnviado().variaveis()).containsEntry("valorEstorno", new BigDecimal("221.19"));
+    }
+
+    @Test
+    void cancelarPedido_EmailDeCancelamentoSaiForaDaTransacaoEDepoisDoFornecedor() {
+        pedidoParaCancelar(StatusEnum.AGUARDANDO_PAGAMENTO, StatusPagamentoEnum.PENDENTE, "pay_p");
+        List<String> ordem = new ArrayList<>();
+        doAnswer(inv -> {
+            ordem.add("cobranca");
+            return null;
+        }).when(gatewayPagamento).cancelarCobranca("pay_p");
+        when(emailService.enviar(any())).thenAnswer(inv -> {
+            ordem.add(executor.dentroDeTransacao ? "email-em-transacao" : "email");
+            return null;
+        });
+
+        pedidoService.cancelarPedido(1L);
+
+        assertThat(ordem).containsExactly("cobranca", "email");
+    }
+
+    @Test
+    void cancelarPedido_FalhaNoEmailNaoImpedeOCancelamento() {
+        pedidoParaCancelar(StatusEnum.AGUARDANDO_PAGAMENTO, StatusPagamentoEnum.PENDENTE, "pay_p");
+        when(emailService.enviar(any())).thenThrow(
+                new br.com.fiap.rei_dos_piratas.domain.exceptions.EnvioEmailException("SMTP indisponível"));
+
+        Pedido cancelado = pedidoService.cancelarPedido(1L);
+
+        assertThat(cancelado.getStatus()).isEqualTo(StatusEnum.CANCELADO);
+    }
+
+    @Test
+    void cancelarPedido_RecusadoNaoEnviaEmail() {
+        pedidoParaCancelar(StatusEnum.ENTREGUE, StatusPagamentoEnum.RECEBIDO, "pay_r");
+
+        assertThatThrownBy(() -> pedidoService.cancelarPedido(1L)).isInstanceOf(WrongStatusException.class);
+
+        verify(emailService, never()).enviar(any());
+    }
+
+    @Test
+    void cancelarPedido_LogDoEmailNaoExpoeDadosDoCliente(org.springframework.boot.test.system.CapturedOutput saida) {
+        Pedido pedido = pedidoParaCancelar(StatusEnum.AGUARDANDO_PAGAMENTO, StatusPagamentoEnum.PENDENTE, "pay_p");
+        when(emailService.enviar(any())).thenThrow(
+                new br.com.fiap.rei_dos_piratas.domain.exceptions.EnvioEmailException("SMTP indisponível"));
+
+        pedidoService.cancelarPedido(1L);
+
+        assertThat(saida.getOut()).contains("[EMAIL-PEDIDO]")
+                .doesNotContain(pedido.getCliente().getEmail())
+                .doesNotContain(pedido.getCliente().getNomeCompleto());
+    }
 }
