@@ -1,6 +1,9 @@
 package br.com.fiap.rei_dos_piratas.application.service.impl;
 
 import br.com.fiap.rei_dos_piratas.application.service.DevolucaoService;
+import br.com.fiap.rei_dos_piratas.application.service.EventoExternoService;
+import br.com.fiap.rei_dos_piratas.domain.Enum.OrigemEventoEnum;
+import br.com.fiap.rei_dos_piratas.domain.entity.EventoExterno;
 import br.com.fiap.rei_dos_piratas.application.service.PedidoService;
 import br.com.fiap.rei_dos_piratas.domain.Enum.TipoEventoRastreio;
 import br.com.fiap.rei_dos_piratas.domain.entity.Devolucao;
@@ -9,6 +12,7 @@ import br.com.fiap.rei_dos_piratas.domain.entity.Pedido;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -16,8 +20,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 /**
- * Roteamento do evento de rastreio para o pedido ou a devolução dona do envio.
- * Assinatura e leitura do corpo ficaram no adaptador (WebhookRastreioMelhorEnvioTest, TradutorEventoRastreioTest).
+ * Idempotência do evento de rastreio (EventoExterno) e roteamento para o pedido ou a devolução dona do envio.
+ * Leitura do corpo fica no adaptador (EventoRastreioListenerTest, TradutorEventoRastreioTest).
  */
 @org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
 class RastreioServiceImplTest {
@@ -25,10 +29,13 @@ class RastreioServiceImplTest {
     private static final UUID ENVIO = UUID.fromString("123e4567-e89b-12d3-a456-426614174010");
     private static final EventoRastreio POSTADO = new EventoRastreio(TipoEventoRastreio.POSTADO, "order.posted", ENVIO,
             "posted", "ORD-1", "BR123", null, null);
+    private static final String PAYLOAD = "{\"event\":\"order.posted\"}";
+    private static final long ID_REGISTRO = 77L;
 
     private PedidoService pedidoService;
     private DevolucaoService devolucaoService;
     private br.com.fiap.rei_dos_piratas.application.service.EmailService emailService;
+    private EventoExternoService eventoExternoService;
     private RastreioServiceImpl service;
 
     @BeforeEach
@@ -36,7 +43,11 @@ class RastreioServiceImplTest {
         pedidoService = mock(PedidoService.class);
         devolucaoService = mock(DevolucaoService.class);
         emailService = mock(br.com.fiap.rei_dos_piratas.application.service.EmailService.class);
-        service = new RastreioServiceImpl(pedidoService, devolucaoService, emailService);
+        eventoExternoService = mock(EventoExternoService.class);
+        service = new RastreioServiceImpl(pedidoService, devolucaoService, emailService, eventoExternoService);
+        EventoExterno registro = new EventoExterno(ID_REGISTRO, OrigemEventoEnum.MELHOR_ENVIO, POSTADO.chaveIdempotencia(),
+                "order.posted", LocalDateTime.now(), null, PAYLOAD, 1, null);
+        when(eventoExternoService.iniciarProcessamento(any(), any(), any(), any())).thenReturn(Optional.of(registro));
         when(pedidoService.rastreioPedidoWebhook(any(), any()))
                 .thenReturn(br.com.fiap.rei_dos_piratas.application.service.EfeitosRastreio.NENHUM);
         when(pedidoService.findByPedidoFrete(any())).thenReturn(Optional.empty());
@@ -50,7 +61,7 @@ class RastreioServiceImplTest {
         when(pedidoService.findByPedidoFrete(ENVIO)).thenReturn(Optional.of(pedido));
 
         // Act
-        service.processarEvento(POSTADO);
+        service.processarEvento(POSTADO, PAYLOAD);
 
         // Assert
         verify(pedidoService).rastreioPedidoWebhook(pedido, POSTADO);
@@ -64,7 +75,7 @@ class RastreioServiceImplTest {
         when(devolucaoService.findByPedidoFrete(ENVIO)).thenReturn(Optional.of(devolucao));
 
         // Act
-        service.processarEvento(POSTADO);
+        service.processarEvento(POSTADO, PAYLOAD);
 
         // Assert
         verify(devolucaoService).rastreioDevolucaoWebhook(devolucao, POSTADO);
@@ -73,10 +84,71 @@ class RastreioServiceImplTest {
 
     @Test
     void envioDesconhecidoNaoDeveAtualizarNada() {
-        service.processarEvento(POSTADO);
+        service.processarEvento(POSTADO, PAYLOAD);
 
         verify(pedidoService, never()).rastreioPedidoWebhook(any(), any());
         verify(devolucaoService, never()).rastreioDevolucaoWebhook(any(), any());
+    }
+
+    // ---- idempotência (EventoExterno) ----
+
+    @Test
+    void eventoNovoERegistradoComOrigemMelhorEnvioEConcluido() {
+        // Arrange
+        when(pedidoService.findByPedidoFrete(ENVIO)).thenReturn(Optional.of(new Pedido()));
+
+        // Act
+        service.processarEvento(POSTADO, PAYLOAD);
+
+        // Assert
+        verify(eventoExternoService).iniciarProcessamento(OrigemEventoEnum.MELHOR_ENVIO, POSTADO.chaveIdempotencia(),
+                "order.posted", PAYLOAD);
+        verify(eventoExternoService).concluir(ID_REGISTRO);
+    }
+
+    @Test
+    void eventoDuplicadoNaoAtualizaOPedidoDeNovo() {
+        // Arrange
+        when(eventoExternoService.iniciarProcessamento(any(), any(), any(), any())).thenReturn(Optional.empty());
+        when(pedidoService.findByPedidoFrete(ENVIO)).thenReturn(Optional.of(new Pedido()));
+
+        // Act
+        service.processarEvento(POSTADO, PAYLOAD);
+
+        // Assert
+        verify(pedidoService, never()).rastreioPedidoWebhook(any(), any());
+        verify(devolucaoService, never()).rastreioDevolucaoWebhook(any(), any());
+    }
+
+    @Test
+    void envioDesconhecidoEConcluidoSemErro() {
+        org.assertj.core.api.Assertions.assertThatCode(() -> service.processarEvento(POSTADO, PAYLOAD))
+                .doesNotThrowAnyException();
+
+        verify(eventoExternoService).concluir(ID_REGISTRO);
+        verify(eventoExternoService, never()).falhar(any());
+    }
+
+    @Test
+    void falhaNoProcessamentoMarcaOEventoEPropagaParaAFilaReentregar() {
+        // Arrange
+        Pedido pedido = new Pedido();
+        when(pedidoService.findByPedidoFrete(ENVIO)).thenReturn(Optional.of(pedido));
+        when(pedidoService.rastreioPedidoWebhook(pedido, POSTADO)).thenThrow(new IllegalStateException("banco fora"));
+
+        // Act + Assert
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.processarEvento(POSTADO, PAYLOAD))
+                .isInstanceOf(IllegalStateException.class);
+        verify(eventoExternoService).falhar(ID_REGISTRO);
+        verify(eventoExternoService, never()).concluir(any());
+    }
+
+    @Test
+    void eventoNuloEIgnorado() {
+        org.assertj.core.api.Assertions.assertThatCode(() -> service.processarEvento(null, PAYLOAD))
+                .doesNotThrowAnyException();
+
+        verifyNoInteractions(eventoExternoService, pedidoService, devolucaoService);
     }
 
     // ---- e-mails de rastreio ----
@@ -105,7 +177,7 @@ class RastreioServiceImplTest {
         var email = emailDeAcompanhamento();
         pedidoComEmailDeRastreio(email);
 
-        service.processarEvento(POSTADO);
+        service.processarEvento(POSTADO, PAYLOAD);
 
         verify(emailService).enviar(email);
     }
@@ -114,7 +186,7 @@ class RastreioServiceImplTest {
     void eventoSemEmailNaoEnviaNada() {
         when(pedidoService.findByPedidoFrete(ENVIO)).thenReturn(Optional.of(new Pedido()));
 
-        service.processarEvento(POSTADO);
+        service.processarEvento(POSTADO, PAYLOAD);
 
         verify(emailService, never()).enviar(any());
     }
@@ -125,7 +197,19 @@ class RastreioServiceImplTest {
         when(emailService.enviar(any())).thenThrow(
                 new br.com.fiap.rei_dos_piratas.domain.exceptions.EnvioEmailException("SMTP indisponível"));
 
-        org.assertj.core.api.Assertions.assertThatCode(() -> service.processarEvento(POSTADO)).doesNotThrowAnyException();
+        org.assertj.core.api.Assertions.assertThatCode(() -> service.processarEvento(POSTADO, PAYLOAD)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void falhaNoEnvioDoEmailNaoMarcaOEventoComoFalha() {
+        pedidoComEmailDeRastreio(emailDeAcompanhamento());
+        when(emailService.enviar(any())).thenThrow(
+                new br.com.fiap.rei_dos_piratas.domain.exceptions.EnvioEmailException("SMTP indisponível"));
+
+        service.processarEvento(POSTADO, PAYLOAD);
+
+        verify(eventoExternoService).concluir(ID_REGISTRO);
+        verify(eventoExternoService, never()).falhar(any());
     }
 
     @Test
@@ -134,7 +218,7 @@ class RastreioServiceImplTest {
         when(emailService.enviar(any())).thenThrow(
                 new br.com.fiap.rei_dos_piratas.domain.exceptions.EnvioEmailException("SMTP indisponível"));
 
-        service.processarEvento(POSTADO);
+        service.processarEvento(POSTADO, PAYLOAD);
 
         org.assertj.core.api.Assertions.assertThat(saida.getOut()).contains("[EMAIL-RASTREIO]")
                 .doesNotContain("cliente.rastreio@example.com")
@@ -145,7 +229,7 @@ class RastreioServiceImplTest {
     void eventoDeDevolucaoNaoEnviaEmail() {
         when(devolucaoService.findByPedidoFrete(ENVIO)).thenReturn(Optional.of(new Devolucao()));
 
-        service.processarEvento(POSTADO);
+        service.processarEvento(POSTADO, PAYLOAD);
 
         verify(emailService, never()).enviar(any());
     }

@@ -22,4 +22,10 @@ public record EventoRastreio(
         String codigoRastreio,
         String urlRastreio,
         LocalDate dataEntrega
-) {}
+) {
+
+    /** Envio + evento: o webhook do Melhor Envio não traz id do evento. */
+    public String chaveIdempotencia() {
+        return envio + ":" + tipoOriginal;
+    }
+}

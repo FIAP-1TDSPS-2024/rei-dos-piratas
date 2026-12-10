@@ -76,7 +76,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // Público geral
                         .requestMatchers("/auth/login", "/auth/cadastro", "/auth/refresh", "/auth/confirmacao-email/reenviar", "/error", "/health", "/",
-                                "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**", "/rastreio/webhook").permitAll()
+                                "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
                         // Logout precisa de autenticação mas deve ser acessível sem session
                         .requestMatchers("/auth/logout").authenticated()
                         // Consulta de frete

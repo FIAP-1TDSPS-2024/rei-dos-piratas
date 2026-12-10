@@ -63,7 +63,7 @@ As variáveis de ambiente podem ficar num arquivo `.env`. O `compose.yaml` já o
 | Parcelamento | `PAGAMENTO_PARCELAMENTO_VALOR_MINIMO`, `PAGAMENTO_PARCELAMENTO_MAX_PARCELAS` | Padrões: `100.00` (abaixo disso, só à vista) e `3` parcelas |
 | Boleto | `PAGAMENTO_BOLETO_DIAS_VENCIMENTO` | Padrão: `3` dias corridos |
 | E-mail (SMTP) | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USERNAME`, `EMAIL_PASSWORD`, `EMAIL_REMETENTE`, `EMAIL_NOME_REMETENTE`, `APP_URL_LOJA` | Envio dos e-mails transacionais (modelos HTML em `templates/email/`). Padrões: `smtp.gmail.com`, porta `587` com STARTTLS, remetente igual ao usuário, nome `Rei dos Piratas`, loja em `http://localhost:8080`. Sem usuário e senha a aplicação sobe, mas o envio responde `502`. No Gmail, use uma senha de app. Enviados hoje: confirmação de e-mail do cadastro e confirmação do pedido (quando o pagamento é confirmado, com itens, valores e o link `APP_URL_LOJA/web/conta/pedidos/{id}`) e nota fiscal (quando a NF-e de venda é autorizada, com o DANFE em PDF anexado; sem o DANFE, o e-mail sai sem anexo), pedido enviado (postado, com o código e o link de rastreio), pedido entregue e pedido cancelado pelo cliente ou funcionário (com o valor estornado, se havia pagamento); falha no envio não desfaz o cadastro, o pagamento, a nota, o rastreio nem o cancelamento |
-| SQS | `SQS_ENABLED`, `SQS_QUEUE_NAME_COBRANCA`, `SQS_QUEUE_NAME_NFE`, `AWS_REGION` | Filas dos eventos do Asaas e dos eventos de NF-e da SysVelox. Os listeners só existem com `SQS_ENABLED=true`. Região padrão: `sa-east-1`. Credenciais pela cadeia padrão da AWS (IAM role em produção). Ajuste fino: `SQS_MAX_CONCURRENT_MESSAGES`, `SQS_MAX_MESSAGES_PER_POLL`, `SQS_POLL_TIMEOUT`, `SQS_VISIBILITY_TIMEOUT` |
+| SQS | `SQS_ENABLED`, `SQS_QUEUE_NAME_COBRANCA`, `SQS_QUEUE_NAME_NFE`, `SQS_QUEUE_NAME_RASTREIO`, `AWS_REGION` | Filas dos eventos do Asaas, dos eventos de NF-e da SysVelox e dos eventos de rastreio do Melhor Envio. Os listeners só existem com `SQS_ENABLED=true`. Região padrão: `sa-east-1`. Credenciais pela cadeia padrão da AWS (IAM role em produção). Ajuste fino: `SQS_MAX_CONCURRENT_MESSAGES`, `SQS_MAX_MESSAGES_PER_POLL`, `SQS_POLL_TIMEOUT`, `SQS_VISIBILITY_TIMEOUT` |
 | Eventos | `EVENTOS_EXTERNOS_LEASE_SEGUNDOS` | Padrão: `300`. Lease que impede processar o mesmo evento em paralelo |
 | Web | `AUTH_COOKIE_SECURE`, `APP_ALLOWED_ORIGINS`, `APP_SIMULADOR_EVENTOS` | Veja [Telas web](#telas-web-thymeleaf) |
 | Datadog RUM | `DD_RUM_CLIENT_TOKEN`, `DD_RUM_APPLICATION_ID` | Opcionais |
@@ -275,10 +275,9 @@ O primeiro administrador vem da migration (`admin@reidospiratas.com.br`). Troque
 
 | Método | Endpoint | Descrição |
 |---|---|---|
-| POST | `/rastreio/webhook` | Webhook de rastreio do Melhor Envio, com assinatura HMAC no header `x-me-signature` |
 | GET | `/health` | Health check |
 
-Os eventos de cobrança do **Asaas** não chegam por HTTP: eles entram pela fila **SQS** (`SQS_QUEUE_NAME_COBRANCA`). Os eventos de NF-e da **SysVelox** (`nfe.authorized`, `nfe.rejected`, `nfe.cancelled`) também chegam por SQS, na fila `SQS_QUEUE_NAME_NFE`, depois de uma Lambda validar a assinatura do webhook; a nota é atualizada como na consulta do painel.
+Os eventos de cobrança do **Asaas** não chegam por HTTP: eles entram pela fila **SQS** (`SQS_QUEUE_NAME_COBRANCA`). Os eventos de NF-e da **SysVelox** (`nfe.authorized`, `nfe.rejected`, `nfe.cancelled`) também chegam por SQS, na fila `SQS_QUEUE_NAME_NFE`, depois de uma Lambda validar a assinatura do webhook; a nota é atualizada como na consulta do painel. Os eventos de rastreio do **Melhor Envio** seguem o mesmo caminho, na fila `SQS_QUEUE_NAME_RASTREIO` (detalhes em [Frete e rastreio](#frete-e-rastreio-melhor-envio)).
 
 ---
 
@@ -320,13 +319,9 @@ Respostas do `POST /pedidos` com cartão:
 ## Frete e rastreio (Melhor Envio)
 
 - Para comprar e imprimir etiquetas, a conta da integração precisa estar autorizada no Melhor Envio, com token e refresh token válidos.
-- O `POST /rastreio/webhook` valida o `x-me-signature`: um HMAC-SHA256 do corpo com `ME_SECRET`, comparado em tempo constante. As respostas são:
-
-| Status | Quando acontece |
-|---|---|
-| `200` | Evento processado, ou ignorado quando o corpo não identifica um envio |
-| `401` | Assinatura ausente ou inválida |
-| `500` | Falha ao processar; o evento não é descartado em silêncio |
+- O webhook de rastreio não chega mais por HTTP (o antigo `POST /rastreio/webhook` foi removido). Uma Lambda, fora deste repositório, valida o `x-me-signature` (Base64 do HMAC-SHA256 do corpo bruto com o client secret do aplicativo, o mesmo `ME_SECRET`) e publica o corpo na fila `SQS_QUEUE_NAME_RASTREIO`.
+- O `EventoRastreioListener` lê a fila e descarta, com log de aviso, corpo inválido ou sem o id do envio. O evento é idempotente pelo registro de eventos externos (origem `MELHOR_ENVIO`, chave envio + evento, porque o webhook não tem id do evento): evento repetido não atualiza o pedido de novo. Falha ao processar marca o evento e devolve a mensagem para a fila entregar de novo; falha só no e-mail ao cliente não.
+- Envio que não é de nenhum pedido ou devolução da loja é concluído sem erro.
 
 - As datas de entrega usam o fuso da loja (`America/Sao_Paulo`).
 

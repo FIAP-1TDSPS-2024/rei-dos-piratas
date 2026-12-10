@@ -257,6 +257,22 @@ class PermissoesIntegrationTest {
     }
 
     @Test
+    void webhookDeRastreioNaoEhMaisPublicoPorqueOsEventosChegamPelaFila() throws Exception {
+        // Corpo assinado como o Melhor Envio assina (Base64 do HMAC-SHA256 com o ME_SECRET dos testes)
+        String corpo = """
+                {"event":"order.posted","data":{"id":"123e4567-e89b-12d3-a456-426614174099","status":"posted"}}
+                """;
+        javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+        mac.init(new javax.crypto.spec.SecretKeySpec("teste-secret".getBytes(java.nio.charset.StandardCharsets.UTF_8), "HmacSHA256"));
+        String assinatura = java.util.Base64.getEncoder()
+                .encodeToString(mac.doFinal(corpo.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+
+        mvc.perform(post("/rastreio/webhook").header("x-me-signature", assinatura)
+                        .contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void consultaDeCepDaAreaDoClienteNaoEhAbertaAAnonimoNemAFuncionario() throws Exception {
         mvc.perform(get("/web/conta/cep/01001000").accept(MediaType.TEXT_HTML)).andExpect(status().is3xxRedirection());
         mvc.perform(get("/web/conta/cep/01001000").cookie(new Cookie("jwt_token", token))).andExpect(status().isForbidden());

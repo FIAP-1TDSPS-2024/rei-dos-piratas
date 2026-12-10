@@ -17,7 +17,6 @@ import br.com.fiap.rei_dos_piratas.domain.repository.DadosEmpresaRepository;
 import br.com.fiap.rei_dos_piratas.domain.repository.PedidoRepository;
 import br.com.fiap.rei_dos_piratas.domain.repository.ProdutoRepository;
 import br.com.fiap.rei_dos_piratas.domain.gateway.*;
-import br.com.fiap.rei_dos_piratas.infrastructure.security.HmacUtil;
 import org.mockito.ArgumentCaptor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -91,7 +90,6 @@ class PedidoServiceImplTest {
         this.gatewayFrete = mock(GatewayFrete.class);
         this.dadosEmpresaRepository = mock(DadosEmpresaRepository.class);
         this.enderecoService = mock(EnderecoService.class);
-        HmacUtil hmacUtil = mock(HmacUtil.class);
         ObjectMapper objectMapper = new ObjectMapper();
         this.clienteService = mock(br.com.fiap.rei_dos_piratas.application.service.ClienteService.class);
         when(clienteService.obterOuCriarClienteCobranca(any(), any())).thenAnswer(inv -> inv.getArgument(0));

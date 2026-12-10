@@ -7,7 +7,8 @@ import br.com.fiap.rei_dos_piratas.domain.repository.*;
 import br.com.fiap.rei_dos_piratas.infrastructure.external_interface.feign.asaas.CobrancaAppClient;
 import br.com.fiap.rei_dos_piratas.infrastructure.external_interface.feign.asaas.TradutorEventoAsaas;
 import br.com.fiap.rei_dos_piratas.infrastructure.external_interface.feign.asaas.dto.*;
-import br.com.fiap.rei_dos_piratas.infrastructure.external_interface.feign.melhorenvio.WebhookRastreioMelhorEnvio;
+import br.com.fiap.rei_dos_piratas.infrastructure.external_interface.feign.melhorenvio.TradutorEventoRastreio;
+import br.com.fiap.rei_dos_piratas.infrastructure.external_interface.messaging.EventoRastreioListener;
 import br.com.fiap.rei_dos_piratas.infrastructure.external_interface.feign.melhorenvio.dto.RastreioDataDto;
 import br.com.fiap.rei_dos_piratas.infrastructure.external_interface.feign.melhorenvio.dto.RastreioWebhookDto;
 import br.com.fiap.rei_dos_piratas.infrastructure.security.*;
@@ -40,9 +41,7 @@ class PedidoFluxoIntegrationTest {
     @Autowired PedidoService pedidos;
     @Autowired DevolucaoService devolucoes;
     @Autowired CarrinhoService carrinhos;
-    @Autowired
-    WebhookRastreioMelhorEnvio webhookRastreio;
-    @Autowired HmacUtil hmac;
+    @Autowired br.com.fiap.rei_dos_piratas.application.service.RastreioService rastreio;
     @Autowired ObjectMapper json;
     @Autowired ClienteRepository clientes;
     @Autowired ProdutoRepository produtos;
@@ -120,7 +119,7 @@ class PedidoFluxoIntegrationTest {
     @AfterEach
     void limpar() {
         banco(() -> {
-            sql("DELETE FROM EVENTOS_EXTERNOS WHERE origem='SYSVELOX'");
+            sql("DELETE FROM EVENTOS_EXTERNOS WHERE origem IN ('SYSVELOX', 'MELHOR_ENVIO')");
             sql("DELETE FROM EMAILS WHERE cliente_id=9601");
             sql("DELETE FROM NOTAS_FISCAIS WHERE pedido_id IN (SELECT id FROM PEDIDOS WHERE cliente_id=9601)");
             sql("DELETE FROM ESTORNOS WHERE pagamento_id IN (SELECT id FROM PAGAMENTOS WHERE pedido_id IN (SELECT id FROM PEDIDOS WHERE cliente_id=9601))");
@@ -184,7 +183,8 @@ class PedidoFluxoIntegrationTest {
                 OffsetDateTime.now(),OffsetDateTime.now(),OffsetDateTime.now(),OffsetDateTime.now(),
                 OffsetDateTime.now(),null,null,trackingUrl);
         String body = json.writeValueAsString(new RastreioWebhookDto(nome,data));
-        webhookRastreio.receber(hmac.generateHmac(body),body);
+        // Mesmo caminho da fila (o listener só vira bean com SQS ligado; a Lambda já validou o HMAC)
+        new EventoRastreioListener(new TradutorEventoRastreio(json), rastreio).onMessage(body);
     }
     Devolucao solicitar(Pedido pedido, String codigo) {
         MotivoDevolucao motivo = banco(() -> motivos.findById(((Number)em.createNativeQuery(

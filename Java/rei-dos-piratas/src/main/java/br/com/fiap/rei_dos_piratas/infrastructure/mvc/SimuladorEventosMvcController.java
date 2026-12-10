@@ -1,8 +1,8 @@
 package br.com.fiap.rei_dos_piratas.infrastructure.mvc;
 
 import br.com.fiap.rei_dos_piratas.application.service.RastreioCobrancaService;
-import br.com.fiap.rei_dos_piratas.infrastructure.external_interface.feign.melhorenvio.WebhookRastreioMelhorEnvio;
-import br.com.fiap.rei_dos_piratas.infrastructure.security.HmacUtil;
+import br.com.fiap.rei_dos_piratas.application.service.RastreioService;
+import br.com.fiap.rei_dos_piratas.infrastructure.external_interface.feign.melhorenvio.TradutorEventoRastreio;
 import br.com.fiap.rei_dos_piratas.interfaces.controller.DevolucaoController;
 import br.com.fiap.rei_dos_piratas.interfaces.controller.PedidoController;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -42,20 +42,20 @@ public class SimuladorEventosMvcController {
     private final PedidoController pedidos;
     private final DevolucaoController devolucoes;
     private final RastreioCobrancaService rastreioCobranca;
-    private final WebhookRastreioMelhorEnvio webhookRastreio;
-    private final HmacUtil hmac;
+    private final RastreioService rastreio;
     private final ObjectMapper json;
     private final TradutorEventoAsaas tradutorCobranca = new TradutorEventoAsaas();
+    private final TradutorEventoRastreio tradutorRastreio;
 
     public SimuladorEventosMvcController(PedidoController pedidos, DevolucaoController devolucoes,
-                                         RastreioCobrancaService rastreioCobranca, WebhookRastreioMelhorEnvio webhookRastreio,
-                                         HmacUtil hmac, ObjectMapper json) {
+                                         RastreioCobrancaService rastreioCobranca, RastreioService rastreio,
+                                         ObjectMapper json) {
         this.pedidos = pedidos;
         this.devolucoes = devolucoes;
         this.rastreioCobranca = rastreioCobranca;
-        this.webhookRastreio = webhookRastreio;
-        this.hmac = hmac;
+        this.rastreio = rastreio;
         this.json = json;
+        this.tradutorRastreio = new TradutorEventoRastreio(json);
     }
 
     private static final Set<String> EVENTOS_PAGAMENTO = Set.of("PAYMENT_CONFIRMED", "PAYMENT_RECEIVED", "PAYMENT_OVERDUE",
@@ -95,7 +95,7 @@ public class SimuladorEventosMvcController {
         return rastreio("redirect:/web/devolucoes/" + id, evento, redirect, () -> this.devolucoes.findById(id).pedidoFrete());
     }
 
-    /** Evento de rastreio do Melhor Envio: corpo assinado com o HMAC e entregue ao webhook real. */
+    /** Evento de rastreio do Melhor Envio: mesmo corpo que chega pela fila, traduzido e entregue ao serviço real. */
     private String rastreio(String destino, String evento, RedirectAttributes redirect, Supplier<UUID> envio) {
         if (!EVENTOS_RASTREIO.contains(evento)) {
             redirect.addFlashAttribute("errorMessage", "Evento de rastreio não suportado pelo simulador: " + evento);
@@ -114,7 +114,8 @@ public class SimuladorEventosMvcController {
                     evento.equals("order.posted") ? agora : null, evento.equals("order.delivered") ? agora : null,
                     evento.equals("order.canceled") ? agora : null, null, null));
             String corpo = paraJson(webhook);
-            this.webhookRastreio.receber(this.hmac.generateHmac(corpo), corpo);
+            this.tradutorRastreio.traduzir(corpo)
+                    .ifPresent(eventoRastreio -> this.rastreio.processarEvento(eventoRastreio, corpo));
             log.warn("[SIMULADOR] Evento de rastreio {} simulado para o envio {}", evento, idEnvio);
             redirect.addFlashAttribute("successMessage", "Evento " + evento + " simulado.");
         } catch (RuntimeException e) {

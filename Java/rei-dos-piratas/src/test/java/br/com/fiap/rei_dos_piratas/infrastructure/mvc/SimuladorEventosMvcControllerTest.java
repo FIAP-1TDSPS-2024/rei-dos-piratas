@@ -3,8 +3,8 @@ package br.com.fiap.rei_dos_piratas.infrastructure.mvc;
 import br.com.fiap.rei_dos_piratas.application.service.RastreioCobrancaService;
 import br.com.fiap.rei_dos_piratas.domain.Enum.*;
 import br.com.fiap.rei_dos_piratas.domain.entity.EventoPagamento;
-import br.com.fiap.rei_dos_piratas.infrastructure.external_interface.feign.melhorenvio.WebhookRastreioMelhorEnvio;
-import br.com.fiap.rei_dos_piratas.infrastructure.security.HmacUtil;
+import br.com.fiap.rei_dos_piratas.application.service.RastreioService;
+import br.com.fiap.rei_dos_piratas.domain.entity.EventoRastreio;
 import br.com.fiap.rei_dos_piratas.interfaces.controller.DevolucaoController;
 import br.com.fiap.rei_dos_piratas.interfaces.controller.PedidoController;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.DevolucaoOutDto;
@@ -53,13 +53,11 @@ class SimuladorEventosMvcControllerTest {
         @MockBean PedidoController pedidos;
         @MockBean DevolucaoController devolucoes;
         @MockBean RastreioCobrancaService rastreioCobranca;
-        @MockBean WebhookRastreioMelhorEnvio webhookRastreio;
-        @MockBean HmacUtil hmac;
+        @MockBean RastreioService rastreio;
 
         @BeforeEach
         void setUp() {
             when(pedidos.findById(10L)).thenReturn(pedido(ENVIO));
-            when(hmac.generateHmac(any())).thenReturn("assinatura");
         }
 
         @Test
@@ -88,16 +86,18 @@ class SimuladorEventosMvcControllerTest {
         }
 
         @Test
-        void rastreioDoPedidoDeveEntrarAssinadoPeloWebhookDoMelhorEnvio() throws Exception {
+        void rastreioDoPedidoDeveEntrarPeloMesmoCaminhoDaFilaDoMelhorEnvio() throws Exception {
             // Act
             mvc.perform(post("/web/simulador/pedidos/10/rastreio").param("evento", "order.posted"))
                     .andExpect(redirectedUrl("/web/pedidos/10"));
 
             // Assert
+            ArgumentCaptor<EventoRastreio> evento = ArgumentCaptor.forClass(EventoRastreio.class);
             ArgumentCaptor<String> corpo = ArgumentCaptor.forClass(String.class);
-            verify(webhookRastreio).receber(eq("assinatura"), corpo.capture());
+            verify(rastreio).processarEvento(evento.capture(), corpo.capture());
+            assertThat(evento.getValue().tipo()).isEqualTo(TipoEventoRastreio.POSTADO);
+            assertThat(evento.getValue().envio()).isEqualTo(ENVIO);
             assertThat(corpo.getValue()).contains("order.posted", ENVIO.toString());
-            verify(hmac).generateHmac(corpo.getValue());
         }
 
         @Test
@@ -108,7 +108,7 @@ class SimuladorEventosMvcControllerTest {
                     .andExpect(redirectedUrl("/web/pedidos/10"))
                     .andExpect(flash().attributeExists("errorMessage"));
 
-            verifyNoInteractions(webhookRastreio);
+            verifyNoInteractions(rastreio);
         }
 
         @Test
@@ -123,8 +123,12 @@ class SimuladorEventosMvcControllerTest {
                     .andExpect(redirectedUrl("/web/devolucoes/4"));
 
             // Assert
+            ArgumentCaptor<EventoRastreio> evento = ArgumentCaptor.forClass(EventoRastreio.class);
             ArgumentCaptor<String> corpo = ArgumentCaptor.forClass(String.class);
-            verify(webhookRastreio).receber(any(), corpo.capture());
+            verify(rastreio).processarEvento(evento.capture(), corpo.capture());
+            assertThat(evento.getValue().tipo()).isEqualTo(TipoEventoRastreio.ENTREGUE);
+            assertThat(evento.getValue().envio()).isEqualTo(reverso);
+            assertThat(evento.getValue().dataEntrega()).isNotNull();
             assertThat(corpo.getValue()).contains("order.delivered", reverso.toString(), "delivered_at");
         }
     }
@@ -139,8 +143,7 @@ class SimuladorEventosMvcControllerTest {
         @MockBean PedidoController pedidos;
         @MockBean DevolucaoController devolucoes;
         @MockBean RastreioCobrancaService rastreioCobranca;
-        @MockBean WebhookRastreioMelhorEnvio webhookRastreio;
-        @MockBean HmacUtil hmac;
+        @MockBean RastreioService rastreio;
 
         @Test
         void semAVariavelOSimuladorNaoExiste() throws Exception {
