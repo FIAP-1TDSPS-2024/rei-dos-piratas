@@ -6,7 +6,10 @@
 
 - Porta `domain/gateway/GatewayFrete`; adaptador `infrastructure/external_interface/feign/melhorenvio/GatewayFreteMelhorEnvio`
   (cliente `FreteAppClient`, token OAuth no `ProvedorTokenMelhorEnvio`, config própria sem `@Configuration`).
-- Webhook de rastreio: `melhorenvio/WebhookRastreioMelhorEnvio` (HMAC), que chega ao `application` como `EventoRastreio`.
+- Webhook de rastreio: uma Lambda (fora deste repositório) valida o `x-me-signature` (Base64 do HMAC-SHA256 do
+  corpo bruto com o client secret do app) e publica o corpo na fila `SQS_QUEUE_NAME_RASTREIO`. Na aplicação:
+  `messaging/EventoRastreioListener` → `melhorenvio/TradutorEventoRastreio` → `RastreioService` (idempotência pelo
+  `EventoExterno`, origem `MELHOR_ENVIO`, chave envio + evento). Não há rota pública de webhook.
 
 ## Quando cada chamada acontece
 

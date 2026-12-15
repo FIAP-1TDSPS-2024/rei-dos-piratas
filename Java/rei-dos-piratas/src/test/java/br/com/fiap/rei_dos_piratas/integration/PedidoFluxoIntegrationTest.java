@@ -494,6 +494,49 @@ class PedidoFluxoIntegrationTest {
     }
 
     @Test
+    void cobrancaVencidaCancelaOPedidoEAvisaOClienteComOMotivo() {
+        Pedido criado = criar();
+
+        pedidos.processarEventoCobranca(criado.getId(), eventoCobranca("PAYMENT_OVERDUE", pedidos.findById(criado.getId())));
+        // Evento repetido não reenvia
+        pedidos.processarEventoCobranca(criado.getId(), eventoCobranca("PAYMENT_OVERDUE", pedidos.findById(criado.getId())));
+
+        var mensagem = org.mockito.ArgumentCaptor.forClass(br.com.fiap.rei_dos_piratas.domain.gateway.MensagemEmail.class);
+        verify(gatewayEmail, times(1)).enviar(mensagem.capture());
+        assertThat(mensagem.getValue().assunto()).isEqualTo("Pedido nº " + criado.getId() + " cancelado");
+        assertThat(mensagem.getValue().html()).contains("O prazo para pagamento terminou");
+        assertThat(valor("SELECT COUNT(*) FROM EMAILS WHERE pedido_id=" + criado.getId()
+                + " AND tipo='CANCELAMENTO_PEDIDO' AND data_envio IS NOT NULL")).isEqualTo(1L);
+    }
+
+    @Test
+    void solicitacaoEConclusaoDaDevolucaoEnviamUmEmailCadaAoCliente() throws Exception {
+        when(cobranca.estornarCobranca(any(), any())).thenReturn(new EstornoCobrancaResponseDto(
+                "pay", "CONFIRMED", List.of(new EstornoCobrancaResponseDto.Estorno("PENDING", new BigDecimal("29.90"), null))));
+        Pedido entregue = entregue();
+
+        Devolucao devolucao = solicitar(entregue, "PRODUTO_DEFEITUOSO");
+        devolucoes.aprovarDevolucao(devolucao.getId());
+        devolucoes.organizarDevolucoesParaEnvio(List.of(devolucao.getId()));
+        evento(volta, "order.posted");
+        evento(volta, "order.delivered");
+        devolucoes.concluirDevolucao(devolucao.getId());
+
+        var mensagens = org.mockito.ArgumentCaptor.forClass(br.com.fiap.rei_dos_piratas.domain.gateway.MensagemEmail.class);
+        verify(gatewayEmail, atLeastOnce()).enviar(mensagens.capture());
+        assertThat(mensagens.getAllValues().stream()
+                .filter(m -> m.assunto().equals("Devolução nº " + devolucao.getId() + " recebida")).toList())
+                .singleElement().satisfies(m -> assertThat(m.html())
+                        .contains("Produto Fluxo Completo")
+                        .contains("https://loja.rei-dos-piratas.test/web/conta/pedidos/" + entregue.getId()));
+        assertThat(mensagens.getAllValues().stream()
+                .filter(m -> m.assunto().equals("Devolução nº " + devolucao.getId() + " concluída")).toList())
+                .singleElement().satisfies(m -> assertThat(m.html()).contains("29,90"));
+        assertThat(valor("SELECT COUNT(*) FROM EMAILS WHERE pedido_id=" + entregue.getId()
+                + " AND tipo IN ('DEVOLUCAO','CONFIRMACAO_DEVOLUCAO') AND data_envio IS NOT NULL")).isEqualTo(2L);
+    }
+
+    @Test
     void falhaNoEnvioDoEmailNaoDesfazOPagamento() {
         doThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.EnvioEmailException("SMTP indisponível"))
                 .when(gatewayEmail).enviar(any());

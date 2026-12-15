@@ -62,7 +62,7 @@ As variáveis de ambiente podem ficar num arquivo `.env`. O `compose.yaml` já o
 | Indicadores da NF-e | `NFE_MODALIDADE_FRETE`, `NFE_INDICADOR_PRESENCA` | Padrões provisórios `0` (frete contratado pela loja) e `2` (venda pela internet), até a confirmação do contador |
 | Parcelamento | `PAGAMENTO_PARCELAMENTO_VALOR_MINIMO`, `PAGAMENTO_PARCELAMENTO_MAX_PARCELAS` | Padrões: `100.00` (abaixo disso, só à vista) e `3` parcelas |
 | Boleto | `PAGAMENTO_BOLETO_DIAS_VENCIMENTO` | Padrão: `3` dias corridos |
-| E-mail (SMTP) | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USERNAME`, `EMAIL_PASSWORD`, `EMAIL_REMETENTE`, `EMAIL_NOME_REMETENTE`, `APP_URL_LOJA` | Envio dos e-mails transacionais (modelos HTML em `templates/email/`). Padrões: `smtp.gmail.com`, porta `587` com STARTTLS, remetente igual ao usuário, nome `Rei dos Piratas`, loja em `http://localhost:8080`. Sem usuário e senha a aplicação sobe, mas o envio responde `502`. No Gmail, use uma senha de app. Enviados hoje: confirmação de e-mail do cadastro e confirmação do pedido (quando o pagamento é confirmado, com itens, valores e o link `APP_URL_LOJA/web/conta/pedidos/{id}`) e nota fiscal (quando a NF-e de venda é autorizada, com o DANFE em PDF anexado; sem o DANFE, o e-mail sai sem anexo), pedido enviado (postado, com o código e o link de rastreio), pedido entregue e pedido cancelado pelo cliente ou funcionário (com o valor estornado, se havia pagamento); falha no envio não desfaz o cadastro, o pagamento, a nota, o rastreio nem o cancelamento |
+| E-mail (SMTP) | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USERNAME`, `EMAIL_PASSWORD`, `EMAIL_REMETENTE`, `EMAIL_NOME_REMETENTE`, `APP_URL_LOJA` | Envio dos e-mails transacionais (modelos HTML em `templates/email/`). Padrões: `smtp.gmail.com`, porta `587` com STARTTLS, remetente igual ao usuário, nome `Rei dos Piratas`, loja em `http://localhost:8080`. Sem usuário e senha a aplicação sobe, mas o envio responde `502`. No Gmail, use uma senha de app. Enviados hoje: confirmação de e-mail do cadastro e confirmação do pedido (quando o pagamento é confirmado, com itens, valores e o link `APP_URL_LOJA/web/conta/pedidos/{id}`) e nota fiscal (quando a NF-e de venda é autorizada, com o DANFE em PDF anexado; sem o DANFE, o e-mail sai sem anexo), pedido enviado (postado, com o código e o link de rastreio), pedido entregue, pedido cancelado pelo cliente ou funcionário (com o valor estornado, se havia pagamento) ou automaticamente (boleto/PIX vencido ou cartão recusado, com o motivo), devolução solicitada (com os itens), devolução concluída (com o valor estornado) e link para criar uma senha nova (60 minutos); falha no envio não desfaz o cadastro, o pagamento, a nota, o rastreio, o cancelamento, a devolução nem o pedido do link |
 | SQS | `SQS_ENABLED`, `SQS_QUEUE_NAME_COBRANCA`, `SQS_QUEUE_NAME_NFE`, `SQS_QUEUE_NAME_RASTREIO`, `AWS_REGION` | Filas dos eventos do Asaas, dos eventos de NF-e da SysVelox e dos eventos de rastreio do Melhor Envio. Os listeners só existem com `SQS_ENABLED=true`. Região padrão: `sa-east-1`. Credenciais pela cadeia padrão da AWS (IAM role em produção). Ajuste fino: `SQS_MAX_CONCURRENT_MESSAGES`, `SQS_MAX_MESSAGES_PER_POLL`, `SQS_POLL_TIMEOUT`, `SQS_VISIBILITY_TIMEOUT` |
 | Eventos | `EVENTOS_EXTERNOS_LEASE_SEGUNDOS` | Padrão: `300`. Lease que impede processar o mesmo evento em paralelo |
 | Web | `AUTH_COOKIE_SECURE`, `APP_ALLOWED_ORIGINS`, `APP_SIMULADOR_EVENTOS` | Veja [Telas web](#telas-web-thymeleaf) |
@@ -128,6 +128,8 @@ Os erros seguem o `GlobalExceptionHandler`:
 | POST | `/auth/login` | público | Login, que devolve o token e o refresh token. Cliente que ainda não confirmou o e-mail recebe `403` |
 | POST | `/auth/cadastro` | público | Cadastro de cliente. Responde `201` sem tokens e envia um link de confirmação (24 h) para o e-mail; o login só funciona depois da confirmação |
 | POST | `/auth/confirmacao-email/reenviar` | público | Envia um novo link de confirmação (`{"email": ...}`). Responde `202` exista ou não a conta; repetir em menos de 1 minuto não envia outro |
+| POST | `/auth/senha/recuperar` | público | Esqueci minha senha (`{"email": ...}`): envia um link de uso único, válido por 60 minutos, para criar uma senha nova. Responde `202` exista ou não a conta; repetir em menos de 1 minuto não envia outro |
+| POST | `/auth/senha/redefinir` | público | Senha nova pelo link (`{"token": ..., "senha": ...}`). Responde `204`, encerra todas as sessões do cliente e confirma o e-mail pendente. Link inválido, expirado ou já usado: `400`; senha fora da regra (8 a 20 caracteres): `400` sem gastar o link |
 | POST | `/auth/refresh` | público | Renova o token pelo refresh token |
 | POST | `/auth/logout` | autenticado | Revoga a sessão |
 
@@ -333,9 +335,9 @@ Respostas do `POST /pedidos` com cartão:
   - `/web/produtos`, a vitrine;
   - `/web/login`;
   - `/web/cadastro`, a criação de conta de cliente. Ao concluir, o cliente recebe um e-mail com o link de confirmação (`/web/cadastro/confirmar?token=...`, válido por 24 horas) e só consegue entrar depois de abri-lo;
-  - `/web/cadastro/confirmacao`, o aviso de link enviado ou inválido, com o formulário para pedir um novo link.
-  
-  Ainda não há recuperação de senha.
+  - `/web/cadastro/confirmacao`, o aviso de link enviado ou inválido, com o formulário para pedir um novo link;
+  - `/web/senha/esqueci`, o pedido do link para criar uma senha nova (só cliente; o login tem o atalho "Esqueci minha senha");
+  - `/web/senha/redefinir?token=...`, a página do link do e-mail, com a senha nova e a confirmação. Ao salvar, o cliente sai da conta em todos os aparelhos e volta ao login.
 - **Cliente** (`/web/conta/**`):
   - carrinho;
   - checkout:

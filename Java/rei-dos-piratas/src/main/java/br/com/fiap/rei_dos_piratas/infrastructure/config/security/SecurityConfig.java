@@ -93,6 +93,10 @@ public class SecurityConfig {
                         // Confirmacao do e-mail do cadastro (link do e-mail) e pedido de novo link; o POST exige CSRF
                         .requestMatchers(HttpMethod.GET, "/web/cadastro/confirmar", "/web/cadastro/confirmacao").permitAll()
                         .requestMatchers(HttpMethod.POST, "/web/cadastro/confirmacao/reenviar").permitAll()
+                        // Esqueci minha senha (pedido do link e senha nova pelo link do e-mail); os POSTs web exigem CSRF
+                        .requestMatchers(HttpMethod.POST, "/auth/senha/recuperar", "/auth/senha/redefinir").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/web/senha/esqueci", "/web/senha/redefinir").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/web/senha/esqueci", "/web/senha/redefinir").permitAll()
                         // Logout web — precisa estar autenticado (o filtro extrai o token do cookie)
                         .requestMatchers("/web/logout").authenticated()
                         // Gerenciamento de carrinho

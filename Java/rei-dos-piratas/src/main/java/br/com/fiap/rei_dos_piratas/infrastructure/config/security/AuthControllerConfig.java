@@ -33,8 +33,19 @@ public class AuthControllerConfig {
 
     @Bean
     public AuthController authController(AutenticacaoService autenticacao, UsuarioAtualService usuarioAtual,
-                                         ConfirmacaoEmailService confirmacaoEmail) {
-        return new AuthControllerImpl(autenticacao, usuarioAtual, confirmacaoEmail);
+                                         ConfirmacaoEmailService confirmacaoEmail,
+                                         br.com.fiap.rei_dos_piratas.application.service.RedefinicaoSenhaService redefinicaoSenha) {
+        return new AuthControllerImpl(autenticacao, usuarioAtual, confirmacaoEmail, redefinicaoSenha);
+    }
+
+    /** "Esqueci minha senha" do cliente: link para a loja (APP_URL_LOJA), 60 min, uso unico. */
+    @Bean
+    public br.com.fiap.rei_dos_piratas.application.service.RedefinicaoSenhaService redefinicaoSenhaService(
+            ClienteRepository clientes, TokenUsuarioRepository tokens, SessaoRepository sessoes, SenhaService senhas,
+            EmailService emails, jakarta.validation.Validator validator, ExecutorTransacional executor, Clock clock,
+            @Value("${app.email.url-loja}") String urlLoja) {
+        return new br.com.fiap.rei_dos_piratas.application.service.impl.RedefinicaoSenhaServiceImpl(
+                clientes, tokens, sessoes, senhas, emails, validator, executor, clock, urlLoja);
     }
 
     /** O link do e-mail aponta para a loja (APP_URL_LOJA); instantes em UTC, como as sessoes. */

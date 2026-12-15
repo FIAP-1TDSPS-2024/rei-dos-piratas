@@ -180,6 +180,40 @@ class PermissoesIntegrationTest {
     }
 
     @Test
+    void esqueciMinhaSenhaEhPublicoEOsPostsWebExigemCsrf() throws Exception {
+        mvc.perform(get("/web/senha/esqueci").accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk());
+        mvc.perform(get("/web/senha/redefinir").param("token", "link-inventado").accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Referrer-Policy", "same-origin"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("O link é inválido ou expirou")));
+        mvc.perform(post("/web/senha/esqueci").param("email", "ninguem@example.com"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/web/senha/redefinir").param("token", "link-inventado")
+                        .param("senha", "SenhaNova123").param("confirmacao", "SenhaNova123"))
+                .andExpect(status().isForbidden());
+        // CSRF real (o csrf() do spring-security-test troca o repositorio do filtro e afeta os outros testes)
+        var csrfResponse = mvc.perform(get("/web/auth/csrf")).andExpect(status().isOk()).andReturn().getResponse();
+        var csrfData = mapper.readTree(csrfResponse.getContentAsString());
+        mvc.perform(post("/web/senha/esqueci").param("email", "ninguem@example.com")
+                        .cookie(csrfResponse.getCookie("XSRF-TOKEN"))
+                        .param(csrfData.get("parameterName").asText(), csrfData.get("token").asText()))
+                .andExpect(redirectedUrl("/web/senha/esqueci?enviado"));
+        mvc.perform(post("/web/senha/redefinir").param("token", "link-inventado")
+                        .param("senha", "SenhaNova123").param("confirmacao", "SenhaNova123")
+                        .cookie(csrfResponse.getCookie("XSRF-TOKEN"))
+                        .param(csrfData.get("parameterName").asText(), csrfData.get("token").asText()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("O link é inválido ou expirou")));
+        mvc.perform(post("/auth/senha/recuperar").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"ninguem@example.com\"}"))
+                .andExpect(status().isAccepted());
+        mvc.perform(post("/auth/senha/redefinir").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"link-inventado\",\"senha\":\"SenhaNova123\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void clienteComEmailPendenteNaoEntraPelaApi() throws Exception {
         mvc.perform(post("/auth/cadastro").contentType(MediaType.APPLICATION_JSON).content("""
                 {"user_name":"cliente_pendente", "nome_completo":"Cliente Pendente", "email":"pendente@example.com",

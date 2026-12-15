@@ -1,6 +1,10 @@
 package br.com.fiap.rei_dos_piratas.application.service.impl;
 
 import br.com.fiap.rei_dos_piratas.application.service.DevolucaoService;
+import br.com.fiap.rei_dos_piratas.application.service.EmailService;
+import br.com.fiap.rei_dos_piratas.domain.gateway.ExecutorTransacional;
+import br.com.fiap.rei_dos_piratas.domain.gateway.ItemEmail;
+import br.com.fiap.rei_dos_piratas.domain.Enum.TipoEmailEnum;
 import br.com.fiap.rei_dos_piratas.application.service.EstornoPagamentoService;
 import br.com.fiap.rei_dos_piratas.domain.Enum.StatusDevolucaoEnum;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.WrongStatusException;
@@ -36,9 +40,20 @@ public class DevolucaoServiceImpl implements DevolucaoService {
 
     private final EstornoPagamentoService estornoPagamentoService;
 
+    private final ExecutorTransacional executorTransacional;
+
+    private final EmailService emailService;
+
+    /** Endereço público da loja (APP_URL_LOJA), para o link da devolução no e-mail. */
+    private final String urlLoja;
+
     public DevolucaoServiceImpl(DevolucaoRepository repository, GatewayFrete gatewayFrete, Long servicoEntregaDevolucao,
-                                EstornoPagamentoService estornoPagamentoService) {
+                                EstornoPagamentoService estornoPagamentoService, ExecutorTransacional executorTransacional,
+                                EmailService emailService, String urlLoja) {
         this.estornoPagamentoService = estornoPagamentoService;
+        this.executorTransacional = executorTransacional;
+        this.emailService = emailService;
+        this.urlLoja = urlLoja;
         this.servicoEntregaDevolucao = servicoEntregaDevolucao;
         this.repository = repository;
         this.gatewayFrete = gatewayFrete;
@@ -83,9 +98,21 @@ public class DevolucaoServiceImpl implements DevolucaoService {
         return repository.findById(id);
     }
 
+    /**
+     * Não é {@code @Transactional}: grava (e aprova, no arrependimento) numa transação do {@link ExecutorTransacional}
+     * e avisa o cliente depois do commit. Falha no e-mail não desfaz a solicitação.
+     */
     @Override
-    @Transactional
     public Devolucao solicitarDevolucao(Devolucao devolucao) {
+        SolicitacaoRegistrada registrada = this.executorTransacional.emTransacao(() -> this.registrarSolicitacao(devolucao));
+        this.enviarEmail(registrada.devolucao().getId(), registrada.email());
+        return registrada.devolucao();
+    }
+
+    private record SolicitacaoRegistrada(Devolucao devolucao, SolicitacaoEmail email) {
+    }
+
+    private SolicitacaoRegistrada registrarSolicitacao(Devolucao devolucao) {
         log.info("[SERVICE-DEVOLUCAO] Solicitando devolução para pedido ID={}, motivo={}", devolucao.getPedido().getId(), devolucao.getMotivo());
         // Regras de negócio serão implementadas aqui
         Pedido pedido = devolucao.getPedido();
@@ -114,13 +141,57 @@ public class DevolucaoServiceImpl implements DevolucaoService {
         //As datas são validadas na classe Devolucao.java
         if (devolucao.getMotivo().getArrependimento()){
             Devolucao criada = repository.create(devolucao);
-            return this.aprovarDevolucao(criada.getId());
+            Devolucao aprovada = this.aprovarDevolucao(criada.getId());
+            return new SolicitacaoRegistrada(aprovada, this.emailDeSolicitacao(devolucao, criada.getId()));
         }
 
         log.info("Pedido de devolucao criado com sucesso: ID={}, status={}, valor total=R${}",
                 devolucao.getId(), devolucao.getStatus(), devolucao.getValorTotal());
 
-        return repository.create(devolucao);
+        Devolucao criada = repository.create(devolucao);
+        return new SolicitacaoRegistrada(criada, this.emailDeSolicitacao(devolucao, criada.getId()));
+    }
+
+    /** Montado com a devolução recebida (pedido, cliente e itens completos) e o id gerado. */
+    private SolicitacaoEmail emailDeSolicitacao(Devolucao devolucao, Long devolucaoId) {
+        Pedido pedido = devolucao.getPedido();
+        List<ItemEmail> itens = devolucao.getItens().stream()
+                .map(item -> new ItemEmail(item.getItemPedido().getProduto().getNome(), item.getQuantidade(),
+                        item.getPrecoUnitario()))
+                .toList();
+        Map<String, Object> variaveis = new HashMap<>();
+        variaveis.put("numeroDevolucao", devolucaoId);
+        variaveis.put("numeroPedido", pedido.getId());
+        variaveis.put("itens", itens);
+        variaveis.put("linkDevolucao", this.linkPedido(pedido));
+        return new SolicitacaoEmail(pedido.getCliente(), TipoEmailEnum.DEVOLUCAO,
+                "Devolução nº " + devolucaoId + " recebida", variaveis, pedido.getId(), List.of());
+    }
+
+    private SolicitacaoEmail emailDeConclusao(Devolucao devolucao, BigDecimal valorEstorno) {
+        Pedido pedido = devolucao.getPedido();
+        Map<String, Object> variaveis = new HashMap<>();
+        variaveis.put("numeroDevolucao", devolucao.getId());
+        variaveis.put("numeroPedido", pedido.getId());
+        variaveis.put("valorEstorno", valorEstorno);
+        return new SolicitacaoEmail(pedido.getCliente(), TipoEmailEnum.CONFIRMACAO_DEVOLUCAO,
+                "Devolução nº " + devolucao.getId() + " concluída", variaveis, pedido.getId(), List.of());
+    }
+
+    /** A devolução aparece no detalhe do pedido, na área do cliente. */
+    private String linkPedido(Pedido pedido) {
+        return this.urlLoja + "/web/conta/pedidos/" + pedido.getId();
+    }
+
+    /** Fora de transação. A falha só gera log: o e-mail fica gravado sem data de envio. */
+    private void enviarEmail(Long devolucaoId, SolicitacaoEmail solicitacao) {
+        try {
+            this.emailService.enviar(solicitacao);
+            log.info("[EMAIL-DEVOLUCAO] E-mail {} enviado - devolução ID={}", solicitacao.tipo(), devolucaoId);
+        } catch (RuntimeException e) {
+            log.error("[EMAIL-DEVOLUCAO] Falha ao enviar e-mail {} - devolução ID={}, erro={}",
+                    solicitacao.tipo(), devolucaoId, e.getClass().getSimpleName());
+        }
     }
 
     @Override
@@ -210,6 +281,8 @@ devolucao.setAprovada(true);
         this.estornoPagamentoService.estornar(pedidoId,
                 pedido -> pedido.getPagamento().solicitarEstorno(OrigemEstornoEnum.DEVOLUCAO, id, valor),
                 "Devolução " + id + " do pedido " + pedidoId);
+        // Sem transação aberta aqui: o estorno já foi registrado (e solicitado ao Asaas)
+        this.enviarEmail(id, this.emailDeConclusao(devolucao, valor));
         return devolucao;
     }
 

@@ -32,13 +32,19 @@ class DevolucaoServiceImplTest {
     private GatewayFrete gatewayFrete;
     private DevolucaoServiceImpl service;
     private br.com.fiap.rei_dos_piratas.application.service.EstornoPagamentoService estornoPagamentoService;
+    private static final String URL_LOJA = "https://loja.test";
+    private br.com.fiap.rei_dos_piratas.application.service.EmailService emailService;
+    private PedidoServiceImplTest.ExecutorTransacionalFalso executor;
 
     @BeforeEach
     void setUp() {
         repository = mock(DevolucaoRepository.class);
         gatewayFrete = mock(GatewayFrete.class);
         estornoPagamentoService = mock(br.com.fiap.rei_dos_piratas.application.service.EstornoPagamentoService.class);
-        service = new DevolucaoServiceImpl(repository, gatewayFrete, SERVICO_DEVOLUCAO_CONFIGURADO, estornoPagamentoService);
+        emailService = mock(br.com.fiap.rei_dos_piratas.application.service.EmailService.class);
+        executor = new PedidoServiceImplTest.ExecutorTransacionalFalso();
+        service = new DevolucaoServiceImpl(repository, gatewayFrete, SERVICO_DEVOLUCAO_CONFIGURADO, estornoPagamentoService,
+                executor, emailService, URL_LOJA);
     }
 
     private Devolucao prepararDevolucao(List<Long> ids) {
@@ -210,7 +216,8 @@ class DevolucaoServiceImplTest {
     @Test
     void aprovarDevolucao_SemServicoNaDevolucaoESemConfiguracaoDeveFalharComMensagemClara() {
         devolucaoAprovavelSemServicoDeEntrega();
-        DevolucaoServiceImpl semConfiguracao = new DevolucaoServiceImpl(repository, gatewayFrete, null, estornoPagamentoService);
+        DevolucaoServiceImpl semConfiguracao = new DevolucaoServiceImpl(repository, gatewayFrete, null, estornoPagamentoService,
+                executor, emailService, URL_LOJA);
 
         assertThatThrownBy(() -> semConfiguracao.aprovarDevolucao(1L))
                 .isInstanceOf(IllegalStateException.class)
@@ -314,5 +321,216 @@ class DevolucaoServiceImplTest {
         assertThatThrownBy(() -> service.concluirDevolucao(7L))
                 .isInstanceOf(br.com.fiap.rei_dos_piratas.domain.exceptions.WrongStatusException.class);
         verifyNoInteractions(estornoPagamentoService);
+    }
+
+    // ---- E-mails ao cliente: solicitação recebida e devolução concluída ----
+
+    private br.com.fiap.rei_dos_piratas.domain.entity.Cliente clienteDaDevolucao() {
+        br.com.fiap.rei_dos_piratas.domain.entity.Cliente cliente = new br.com.fiap.rei_dos_piratas.domain.entity.Cliente();
+        cliente.setId(3L);
+        cliente.setEmail("maria@exemplo.com");
+        cliente.setNomeCompleto("Maria Souza");
+        return cliente;
+    }
+
+    /** Devolução nova, como o controller monta: pedido 10 do cliente, 1 de 2 unidades de "One Piece 1". */
+    private Devolucao novaSolicitacao(boolean arrependimento) {
+        br.com.fiap.rei_dos_piratas.domain.entity.Produto produto = new br.com.fiap.rei_dos_piratas.domain.entity.Produto();
+        produto.setNome("One Piece 1");
+        produto.setPreco(new BigDecimal("45.90"));
+        br.com.fiap.rei_dos_piratas.domain.entity.ItemProdutoPedido comprado =
+                new br.com.fiap.rei_dos_piratas.domain.entity.ItemProdutoPedido(1L, produto, 2, new BigDecimal("45.90"));
+        Pedido pedido = new Pedido();
+        pedido.setId(10L);
+        pedido.setCliente(clienteDaDevolucao());
+        pedido.setProdutosAdicionados(List.of(comprado));
+        MotivoDevolucao motivo = new MotivoDevolucao();
+        motivo.setArrependimento(arrependimento);
+        Devolucao devolucao = new Devolucao();
+        devolucao.setPedido(pedido);
+        devolucao.setMotivo(motivo);
+        devolucao.setStatus(StatusDevolucaoEnum.EM_ANALISE);
+        devolucao.setItens(List.of(new br.com.fiap.rei_dos_piratas.domain.entity.ItemDevolucao(null, comprado, 1)));
+        when(repository.findAllByPedidoId(10L)).thenReturn(List.of());
+        when(repository.create(any(Devolucao.class))).thenAnswer(inv -> {
+            Devolucao criada = inv.getArgument(0);
+            criada.setId(7L);
+            return criada;
+        });
+        return devolucao;
+    }
+
+    private br.com.fiap.rei_dos_piratas.domain.entity.SolicitacaoEmail emailEnviado() {
+        ArgumentCaptor<br.com.fiap.rei_dos_piratas.domain.entity.SolicitacaoEmail> captor =
+                ArgumentCaptor.forClass(br.com.fiap.rei_dos_piratas.domain.entity.SolicitacaoEmail.class);
+        verify(emailService).enviar(captor.capture());
+        return captor.getValue();
+    }
+
+    @Test
+    void solicitarDevolucao_EnviaEmailDeSolicitacaoComOsItensDevolvidos() {
+        Devolucao devolucao = novaSolicitacao(false);
+
+        service.solicitarDevolucao(devolucao);
+
+        var email = emailEnviado();
+        assertThat(email.destinatario()).isSameAs(devolucao.getPedido().getCliente());
+        assertThat(email.tipo()).isEqualTo(br.com.fiap.rei_dos_piratas.domain.Enum.TipoEmailEnum.DEVOLUCAO);
+        assertThat(email.pedidoId()).isEqualTo(10L);
+        assertThat(email.assunto()).isEqualTo("Devolução nº 7 recebida");
+        assertThat(email.variaveis())
+                .containsEntry("numeroDevolucao", 7L)
+                .containsEntry("numeroPedido", 10L)
+                .containsEntry("linkDevolucao", "https://loja.test/web/conta/pedidos/10")
+                .containsEntry("itens", List.of(new br.com.fiap.rei_dos_piratas.domain.gateway.ItemEmail(
+                        "One Piece 1", 1, new BigDecimal("45.90"))));
+    }
+
+    @Test
+    void solicitarDevolucao_PorArrependimentoAprovadaNaHoraTambemEnviaEmail() {
+        Devolucao devolucao = novaSolicitacao(true);
+        Devolucao relida = new Devolucao();
+        relida.setId(7L);
+        relida.setPedido(mock(Pedido.class, RETURNS_DEEP_STUBS));
+        relida.setItens(List.of());
+        relida.setServicoEntrega(1L);
+        when(repository.findById(7L)).thenReturn(relida);
+        when(repository.update(any(Devolucao.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(gatewayFrete.criarEnvioReverso(any())).thenReturn(new EnvioCriado(UUID.randomUUID(), "protocolo", BigDecimal.TEN, null));
+
+        service.solicitarDevolucao(devolucao);
+
+        var email = emailEnviado();
+        assertThat(email.tipo()).isEqualTo(br.com.fiap.rei_dos_piratas.domain.Enum.TipoEmailEnum.DEVOLUCAO);
+        assertThat(email.destinatario()).isSameAs(devolucao.getPedido().getCliente());
+        assertThat(email.variaveis()).containsEntry("numeroDevolucao", 7L);
+    }
+
+    @Test
+    void solicitarDevolucao_GravaEmTransacaoEEnviaOEmailDepois() {
+        Devolucao devolucao = novaSolicitacao(false);
+        List<Boolean> gravadoEmTransacao = new ArrayList<>();
+        when(repository.create(any(Devolucao.class))).thenAnswer(inv -> {
+            gravadoEmTransacao.add(executor.dentroDeTransacao);
+            Devolucao criada = inv.getArgument(0);
+            criada.setId(7L);
+            return criada;
+        });
+        List<Boolean> enviadoEmTransacao = new ArrayList<>();
+        when(emailService.enviar(any())).thenAnswer(inv -> {
+            enviadoEmTransacao.add(executor.dentroDeTransacao);
+            return null;
+        });
+
+        service.solicitarDevolucao(devolucao);
+
+        assertThat(gravadoEmTransacao).containsExactly(true);
+        assertThat(enviadoEmTransacao).containsExactly(false);
+    }
+
+    @Test
+    void solicitarDevolucao_RecusadaPorDevolucaoAtivaNaoEnviaEmail() {
+        Devolucao devolucao = novaSolicitacao(false);
+        Devolucao ativa = new Devolucao();
+        ativa.setStatus(StatusDevolucaoEnum.EM_RETORNO);
+        when(repository.findAllByPedidoId(10L)).thenReturn(List.of(ativa));
+
+        assertThatThrownBy(() -> service.solicitarDevolucao(devolucao)).isInstanceOf(RegraDeNegocioException.class);
+
+        verify(emailService, never()).enviar(any());
+    }
+
+    @Test
+    @org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
+    void solicitarDevolucao_FalhaNoEmailNaoDesfazASolicitacaoNemExpoeOCliente(
+            org.springframework.boot.test.system.CapturedOutput saida) {
+        Devolucao devolucao = novaSolicitacao(false);
+        when(emailService.enviar(any())).thenThrow(
+                new br.com.fiap.rei_dos_piratas.domain.exceptions.EnvioEmailException("SMTP indisponível"));
+
+        Devolucao criada = service.solicitarDevolucao(devolucao);
+
+        assertThat(criada.getId()).isEqualTo(7L);
+        assertThat(saida.getOut()).contains("[EMAIL-DEVOLUCAO]")
+                .doesNotContain("maria@exemplo.com")
+                .doesNotContain("Maria Souza");
+    }
+
+    private void estornoAceito() {
+        br.com.fiap.rei_dos_piratas.domain.entity.Pagamento pagamento =
+                br.com.fiap.rei_dos_piratas.domain.entity.Pagamento.pendente(br.com.fiap.rei_dos_piratas.domain.Enum.TipoPagamentoEnum.PIX);
+        pagamento.setValor(new BigDecimal("113.00"));
+        pagamento.setStatus(br.com.fiap.rei_dos_piratas.domain.Enum.StatusPagamentoEnum.RECEBIDO);
+        Pedido pedidoDoPagamento = new Pedido();
+        pedidoDoPagamento.setPagamento(pagamento);
+        when(estornoPagamentoService.estornar(eq(10L), any(), any())).thenAnswer(inv -> {
+            java.util.function.Function<Pedido, br.com.fiap.rei_dos_piratas.domain.entity.Estorno> registrar = inv.getArgument(1);
+            registrar.apply(pedidoDoPagamento);
+            return pedidoDoPagamento;
+        });
+    }
+
+    @Test
+    void concluirDevolucao_EnviaEmailDeConclusaoComOValorEstornado() {
+        Devolucao devolucao = devolucaoRetornada(StatusDevolucaoEnum.RETORNADO);
+        devolucao.getPedido().setCliente(clienteDaDevolucao());
+        estornoAceito();
+
+        service.concluirDevolucao(7L);
+
+        var email = emailEnviado();
+        assertThat(email.destinatario()).isSameAs(devolucao.getPedido().getCliente());
+        assertThat(email.tipo()).isEqualTo(br.com.fiap.rei_dos_piratas.domain.Enum.TipoEmailEnum.CONFIRMACAO_DEVOLUCAO);
+        assertThat(email.pedidoId()).isEqualTo(10L);
+        assertThat(email.assunto()).isEqualTo("Devolução nº 7 concluída");
+        assertThat(email.variaveis())
+                .containsEntry("numeroDevolucao", 7L)
+                .containsEntry("numeroPedido", 10L)
+                .containsEntry("valorEstorno", new BigDecimal("45.90"));
+    }
+
+    @Test
+    void concluirDevolucao_EnviaOEmailDepoisDoEstorno() {
+        Devolucao devolucao = devolucaoRetornada(StatusDevolucaoEnum.RETORNADO);
+        devolucao.getPedido().setCliente(clienteDaDevolucao());
+        estornoAceito();
+
+        service.concluirDevolucao(7L);
+
+        var ordem = inOrder(estornoPagamentoService, emailService);
+        ordem.verify(estornoPagamentoService).estornar(eq(10L), any(), any());
+        ordem.verify(emailService).enviar(any());
+    }
+
+    @Test
+    void concluirDevolucao_QueAindaNaoRetornouNaoEnviaEmail() {
+        devolucaoRetornada(StatusDevolucaoEnum.EM_RETORNO);
+
+        assertThatThrownBy(() -> service.concluirDevolucao(7L))
+                .isInstanceOf(br.com.fiap.rei_dos_piratas.domain.exceptions.WrongStatusException.class);
+
+        verify(emailService, never()).enviar(any());
+    }
+
+    @Test
+    void concluirDevolucao_EstornoRecusadoPeloDominioNaoEnviaEmail() {
+        // Ex.: segunda conclusão da mesma devolução: o domínio recusa o segundo estorno
+        devolucaoRetornada(StatusDevolucaoEnum.RETORNADO).getPedido().setCliente(clienteDaDevolucao());
+        when(estornoPagamentoService.estornar(eq(10L), any(), any()))
+                .thenThrow(new RegraDeNegocioException("A devolução já foi estornada."));
+
+        assertThatThrownBy(() -> service.concluirDevolucao(7L)).isInstanceOf(RegraDeNegocioException.class);
+
+        verify(emailService, never()).enviar(any());
+    }
+
+    @Test
+    void concluirDevolucao_FalhaNoEmailNaoImpedeAConclusao() {
+        devolucaoRetornada(StatusDevolucaoEnum.RETORNADO).getPedido().setCliente(clienteDaDevolucao());
+        estornoAceito();
+        when(emailService.enviar(any())).thenThrow(
+                new br.com.fiap.rei_dos_piratas.domain.exceptions.EnvioEmailException("SMTP indisponível"));
+
+        assertThatCode(() -> service.concluirDevolucao(7L)).doesNotThrowAnyException();
     }
 }

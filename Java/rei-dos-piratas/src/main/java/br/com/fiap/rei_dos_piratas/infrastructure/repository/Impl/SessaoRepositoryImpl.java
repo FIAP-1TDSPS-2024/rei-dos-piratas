@@ -9,6 +9,7 @@ import jakarta.persistence.LockModeType;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -46,6 +47,19 @@ public class SessaoRepositoryImpl implements SessaoRepository {
         entity.getRefreshUsados().clear();
         entity.getRefreshUsados().addAll(sessao.getRefreshUsados());
         if (nova) em.persist(entity);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void revogarTodas(IdentidadeConta identidade, Instant agora) {
+        // Grava antes o que estiver pendente no contexto: o update em lote nao passa por ele.
+        em.flush();
+        em.createQuery("UPDATE JpaSessaoEntity s SET s.revogadaEm = :agora "
+                        + "WHERE s.tipo = :tipo AND s.usuarioId = :usuarioId AND s.revogadaEm IS NULL")
+                .setParameter("agora", agora)
+                .setParameter("tipo", identidade.tipo())
+                .setParameter("usuarioId", identidade.id())
+                .executeUpdate();
+        em.clear();
     }
 
     private Sessao toDomain(JpaSessaoEntity entity, boolean carregarHistorico) {

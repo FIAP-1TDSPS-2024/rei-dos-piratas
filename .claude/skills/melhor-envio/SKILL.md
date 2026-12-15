@@ -25,7 +25,8 @@ informação. Responda sempre em **português (pt-BR)**.
    `POST /api/v2/me/cart` com `options.invoice.key` (envio comercial). O item do carrinho **não pode ser alterado**.
 3. Compra: `POST /api/v2/me/shipment/checkout` com os ids (saldo da carteira).
 4. Etiquetas: `POST /api/v2/me/shipment/generate` e impressão (`/print`).
-5. Rastreio por webhook (`WebhookRastreioMelhorEnvio`, HMAC).
+5. Rastreio por webhook: Lambda valida o HMAC (`x-me-signature`) e publica na fila `SQS_QUEUE_NAME_RASTREIO`,
+   consumida pelo `EventoRastreioListener`.
 
 ## Índice
 

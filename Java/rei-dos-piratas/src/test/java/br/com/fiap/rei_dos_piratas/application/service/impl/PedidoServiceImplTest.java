@@ -2394,4 +2394,116 @@ class PedidoServiceImplTest {
                 .doesNotContain(pedido.getCliente().getEmail())
                 .doesNotContain(pedido.getCliente().getNomeCompleto());
     }
+
+    // ---- E-mail de cancelamento automático (vencimento e recusa assíncrona) ----
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = TipoPagamentoEnum.class, names = {"BOLETO", "PIX"})
+    void processarEventoCobranca_VencidaEnviaEmailDeCancelamentoComOMotivo(TipoPagamentoEnum tipo) {
+        Pedido pedido = pedidoAguardandoPagamento(tipo, 8);
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+        when(pedidoRepository.update(any(Pedido.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.VENCIDA, 1L));
+
+        SolicitacaoEmail email = emailEnviado();
+        assertThat(email.destinatario()).isSameAs(pedido.getCliente());
+        assertThat(email.tipo()).isEqualTo(TipoEmailEnum.CANCELAMENTO_PEDIDO);
+        assertThat(email.pedidoId()).isEqualTo(1L);
+        assertThat(email.assunto()).isEqualTo("Pedido nº 1 cancelado");
+        assertThat(email.variaveis())
+                .containsEntry("numeroPedido", 1L)
+                .containsEntry("linkPedido", "https://loja.test/web/conta/pedidos/1")
+                .containsEntry("motivo", "O prazo para pagamento terminou sem a confirmação do pagamento.")
+                .doesNotContainKey("valorEstorno");
+    }
+
+    @Test
+    void processarEventoCobranca_RecusaEnviaEmailDeCancelamentoSemOMotivoDoFornecedor() {
+        Pedido pedido = pedidoDeCartaoAguardandoPagamento(1L, 8, 2);
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+        when(pedidoRepository.update(any(Pedido.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.RECUSADA, 1L, "Saldo insuficiente"));
+
+        SolicitacaoEmail email = emailEnviado();
+        assertThat(email.tipo()).isEqualTo(TipoEmailEnum.CANCELAMENTO_PEDIDO);
+        assertThat(email.variaveis())
+                .containsEntry("motivo", "O pagamento com cartão não foi aprovado.")
+                .doesNotContainValue("Saldo insuficiente")
+                .doesNotContainKey("valorEstorno");
+    }
+
+    @Test
+    void processarEventoCobranca_EmailDoCancelamentoPorVencimentoSaiForaDaTransacao() {
+        Pedido pedido = pedidoAguardandoPagamento(TipoPagamentoEnum.BOLETO, 8);
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+        when(pedidoRepository.update(any(Pedido.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        List<Boolean> enviadoEmTransacao = new ArrayList<>();
+        when(emailService.enviar(any())).thenAnswer(inv -> {
+            enviadoEmTransacao.add(executor.dentroDeTransacao);
+            return null;
+        });
+
+        pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.VENCIDA, 1L));
+
+        assertThat(enviadoEmTransacao).containsExactly(false);
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = TipoEventoPagamento.class, names = {"VENCIDA", "RECUSADA"})
+    void processarEventoCobranca_CancelamentoAutomaticoDePedidoJaCanceladoNaoReenviaEmail(TipoEventoPagamento tipo) {
+        Pedido pedido = pedidoDeCartaoAguardandoPagamento(1L, 10, 2);
+        pedido.setStatus(StatusEnum.CANCELADO);
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+
+        pedidoService.processarEventoCobranca(1L, eventoCobranca(tipo, 1L));
+
+        verify(emailService, never()).enviar(any());
+    }
+
+    @Test
+    void processarEventoCobranca_FalhaNoEmailDoVencimentoNaoDesfazOCancelamento(
+            org.springframework.boot.test.system.CapturedOutput saida) {
+        Pedido pedido = pedidoAguardandoPagamento(TipoPagamentoEnum.PIX, 8);
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+        when(pedidoRepository.update(any(Pedido.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(emailService.enviar(any())).thenThrow(
+                new br.com.fiap.rei_dos_piratas.domain.exceptions.EnvioEmailException("SMTP indisponível"));
+
+        assertThatCode(() -> pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.VENCIDA, 1L)))
+                .doesNotThrowAnyException();
+
+        assertThat(ultimoPedidoGravado().getStatus()).isEqualTo(StatusEnum.CANCELADO);
+        assertThat(saida.getOut()).contains("[EMAIL-PEDIDO]")
+                .doesNotContain(pedido.getCliente().getEmail())
+                .doesNotContain(pedido.getCliente().getNomeCompleto());
+    }
+
+    @Test
+    void fazerPedido_RecusaNoCheckoutNaoEnviaEmailDeCancelamento() {
+        Pedido pedido = novoPedido(produtoComEstoque(10), TipoPagamentoEnum.CREDIT_CARD);
+        prepararCriacaoDoPedido(pedido);
+        prepararCartaoTokenizado();
+        when(gatewayPagamento.criarCobranca(any())).thenThrow(new PagamentoRecusadoException("Transação não autorizada"));
+
+        assertThatThrownBy(() -> pedidoService.fazerPedido(pedido, new PagamentoCartao(null, cartaoNovo, 1, "200.1.2.3")))
+                .isInstanceOf(PagamentoRecusadoException.class);
+
+        verify(emailService, never()).enviar(any());
+    }
+
+    @Test
+    void fazerPedido_FalhaNaCobrancaNoCheckoutNaoEnviaEmailDeCancelamento() {
+        Pedido pedido = novoPedido(produtoComEstoque(10), TipoPagamentoEnum.CREDIT_CARD);
+        prepararCriacaoDoPedido(pedido);
+        prepararCartaoTokenizado();
+        when(gatewayPagamento.criarCobranca(any())).thenThrow(
+                new br.com.fiap.rei_dos_piratas.domain.exceptions.ApiExternaException("Erro no Asaas"));
+
+        assertThatThrownBy(() -> pedidoService.fazerPedido(pedido, new PagamentoCartao(null, cartaoNovo, 1, "200.1.2.3")))
+                .isInstanceOf(br.com.fiap.rei_dos_piratas.domain.exceptions.ApiExternaException.class);
+
+        verify(emailService, never()).enviar(any());
+    }
 }

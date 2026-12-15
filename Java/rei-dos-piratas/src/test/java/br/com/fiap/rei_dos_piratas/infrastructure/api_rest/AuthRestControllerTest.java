@@ -29,6 +29,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -136,5 +137,78 @@ class AuthRestControllerTest {
                         .content("{\"email\":\"joao@example.com\",\"password\":\"senha123\"}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message").value(new EmailNaoConfirmadoException().getMessage()));
+    }
+
+    // --- esqueci minha senha ---
+
+    @Test
+    void recuperarSenha_DeveResponderAceitoSemRevelarSeAContaExiste() throws Exception {
+        mockMvc.perform(post("/auth/senha/recuperar")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"joao@example.com\"}"))
+                .andExpect(status().isAccepted())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.mensagem").exists());
+
+        verify(authController).solicitarRedefinicaoSenha("joao@example.com");
+    }
+
+    @Test
+    void recuperarSenha_SemEmailValido_DeveResponder400() throws Exception {
+        mockMvc.perform(post("/auth/senha/recuperar")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"nao-e-email\"}"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(authController);
+    }
+
+    @Test
+    void redefinirSenha_DeveTrocarASenhaEResponder204() throws Exception {
+        mockMvc.perform(post("/auth/senha/redefinir")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"segredo-do-link\",\"senha\":\"NovaSenha123\"}"))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string("Cache-Control", "no-store"));
+
+        verify(authController).redefinirSenha("segredo-do-link", "NovaSenha123");
+    }
+
+    @Test
+    void redefinirSenha_ComLinkInvalido_DeveResponder400ComOrientacao() throws Exception {
+        org.mockito.Mockito.doThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.TokenInvalidoException())
+                .when(authController).redefinirSenha(any(), any());
+
+        mockMvc.perform(post("/auth/senha/redefinir")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"vencido\",\"senha\":\"NovaSenha123\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Peça um novo link")));
+    }
+
+    @Test
+    void redefinirSenha_ComSenhaForaDaRegra_DeveResponder400SemDevolverASenha() throws Exception {
+        org.mockito.Mockito.doThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.ValidacaoException(
+                        java.util.Map.of("senha", "A senha deve possuir de 8 a 20 caracteres")))
+                .when(authController).redefinirSenha(any(), any());
+
+        String corpo = mockMvc.perform(post("/auth/senha/redefinir")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"segredo-do-link\",\"senha\":\"Curta12\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.senha").exists())
+                .andReturn().getResponse().getContentAsString();
+
+        org.assertj.core.api.Assertions.assertThat(corpo).doesNotContain("Curta12").doesNotContain("segredo-do-link");
+    }
+
+    @Test
+    void redefinirSenha_SemTokenOuSemSenha_DeveResponder400() throws Exception {
+        mockMvc.perform(post("/auth/senha/redefinir")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"\",\"senha\":\"\"}"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(authController);
     }
 }

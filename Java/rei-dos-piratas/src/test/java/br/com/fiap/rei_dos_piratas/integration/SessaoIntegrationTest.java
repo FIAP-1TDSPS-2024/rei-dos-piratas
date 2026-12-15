@@ -32,6 +32,7 @@ class SessaoIntegrationTest {
     @Autowired ObjectMapper mapper;
     @Autowired JwtUtil jwt;
     @Autowired AutenticacaoService autenticacao;
+    @Autowired br.com.fiap.rei_dos_piratas.domain.repository.SessaoRepository sessoes;
 
     private void transacao(Runnable action) {
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> action.run());
@@ -54,6 +55,34 @@ class SessaoIntegrationTest {
             em.createNativeQuery("DELETE FROM AUTH_SESSOES WHERE usuario_id = 9100").executeUpdate();
             em.createNativeQuery("DELETE FROM FUNCIONARIOS WHERE id = 9100").executeUpdate();
         });
+    }
+
+    private UUID sessaoDe(br.com.fiap.rei_dos_piratas.domain.Enum.TipoConta tipo, Instant revogadaEm) {
+        UUID id = UUID.randomUUID();
+        Instant criada = Instant.parse("2026-12-08T10:00:00Z");
+        transacao(() -> sessoes.salvar(new br.com.fiap.rei_dos_piratas.domain.entity.Sessao(id,
+                new br.com.fiap.rei_dos_piratas.domain.entity.IdentidadeConta(tipo, 9100L), criada,
+                criada.plusSeconds(86_400), revogadaEm, UUID.randomUUID().toString().replace("-", ""), java.util.Set.of())));
+        return id;
+    }
+
+    @Test
+    void revogarTodasEncerraSoAsSessoesAbertasDaConta() {
+        var cliente = br.com.fiap.rei_dos_piratas.domain.Enum.TipoConta.CLIENTE;
+        var funcionario = br.com.fiap.rei_dos_piratas.domain.Enum.TipoConta.FUNCIONARIO;
+        Instant antes = Instant.parse("2026-12-08T11:00:00Z");
+        Instant agora = Instant.parse("2026-12-08T12:00:00Z");
+        UUID aberta1 = sessaoDe(cliente, null);
+        UUID aberta2 = sessaoDe(cliente, null);
+        UUID jaRevogada = sessaoDe(cliente, antes);
+        UUID outraConta = sessaoDe(funcionario, null); // mesmo id, outro tipo de conta
+
+        transacao(() -> sessoes.revogarTodas(new br.com.fiap.rei_dos_piratas.domain.entity.IdentidadeConta(cliente, 9100L), agora));
+
+        assertThat(sessoes.findById(aberta1).orElseThrow().getRevogadaEm()).isEqualTo(agora);
+        assertThat(sessoes.findById(aberta2).orElseThrow().getRevogadaEm()).isEqualTo(agora);
+        assertThat(sessoes.findById(jaRevogada).orElseThrow().getRevogadaEm()).isEqualTo(antes);
+        assertThat(sessoes.findById(outraConta).orElseThrow().getRevogadaEm()).isNull();
     }
 
     private JsonNode login() throws Exception {

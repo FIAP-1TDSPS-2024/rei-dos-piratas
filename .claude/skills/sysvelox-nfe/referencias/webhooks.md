@@ -58,11 +58,11 @@ corpo bruto na fila `SQS_QUEUE_NAME_NFE`. Na aplicação: `EventoNfeListener` �
 `RastreioNfeService` (idempotência pelo `EventoExterno`, chave documento + evento) → `NotaFiscalService.processarEvento`.
 Por isso não há rota pública nem `HmacUtil` na aplicação para este webhook; as demais regras abaixo valem.
 
-## Como implementar no nosso projeto (DECISÃO DO PROJETO, padrão já usado no Melhor Envio)
+## Como implementar no nosso projeto (DECISÃO DO PROJETO, mesmo padrão do Asaas e do Melhor Envio)
 
-Segue o padrão do `WebhookRastreioMelhorEnvio`, exigido pelo AGENTS.md:
-- **Assinatura:** validar com o `HmacUtil` e `MessageDigest.isEqual` (nunca `equals`). Assinatura ausente,
-  inválida ou fora da janela responde **401** via `AssinaturaInvalidaException`.
+Regras exigidas pelo AGENTS.md (a assinatura fica na Lambda; o resto, na aplicação):
+- **Assinatura:** validada na Lambda, em tempo constante (`hmac.compare_digest`). Assinatura ausente,
+  inválida ou fora da janela responde **401**.
 - **Corpo:** não logar o corpo; logar só o evento, o `document_id` e o resultado.
 - **Tradução:** traduzir o corpo para um evento de domínio (ex.: `EventoNotaFiscal`). O que não der para processar
   (evento desconhecido, documento que não é nosso) é **descartado** com `WARN` e resposta 2xx, sem exceção.
@@ -70,5 +70,5 @@ Segue o padrão do `WebhookRastreioMelhorEnvio`, exigido pelo AGENTS.md:
   como nos eventos do Asaas. Nunca rebaixar status (ex.: `authorized` depois de `cancelled` não volta a autorizada).
 - **Falha de processamento sobe** (não engolir com `catch (Exception)`), para a SysVelox tentar de novo.
 - **Polling como plano B:** se o webhook não chegar, consultar `GET /v1/notas/{id}`.
-- **Rota pública** só para o endpoint do webhook, como já é o `/rastreio/webhook` (mudança no `SecurityConfig`
-  exige aprovação explícita e teste no `PermissoesIntegrationTest`).
+- **Sem rota pública** na aplicação: nenhum webhook entra por HTTP (o `/rastreio/webhook` do Melhor Envio também
+  foi trocado por Lambda + SQS em 2026-12-10).

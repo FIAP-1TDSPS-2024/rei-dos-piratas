@@ -112,6 +112,18 @@ class ConfirmacaoEmailPersistenciaIntegrationTest {
     }
 
     @Test
+    void gravaTokenDeRedefinicaoDeSenha() {
+        TokenEmitido emitido = TokenUsuario.emitir(clienteId, FinalidadeToken.REDEFINICAO_SENHA, AGORA);
+
+        tokens.salvar(emitido.token());
+        limparContexto();
+
+        TokenUsuario lido = tokens.findByHashParaAtualizar(TokenUsuario.hash(emitido.segredo())).orElseThrow();
+        assertThat(lido.getFinalidade()).isEqualTo(FinalidadeToken.REDEFINICAO_SENHA);
+        assertThat(lido.getExpiraEm()).isEqualTo(AGORA.plus(java.time.Duration.ofMinutes(60)));
+    }
+
+    @Test
     void hashDesconhecidoNaoEncontraToken() {
         assertThat(tokens.findByHashParaAtualizar(TokenUsuario.hash("desconhecido"))).isEmpty();
     }

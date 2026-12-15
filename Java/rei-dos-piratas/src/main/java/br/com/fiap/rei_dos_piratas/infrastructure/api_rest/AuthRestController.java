@@ -39,6 +39,25 @@ public class AuthRestController {
                         + "enviaremos um novo link."));
     }
 
+    @Operation(summary = "Esqueci minha senha", description = "Envia ao cliente um link de uso unico, valido por "
+            + "60 minutos, para criar uma senha nova. Responde 202 exista ou nao a conta; pedidos a menos de 1 minuto "
+            + "do ultimo link sao ignorados")
+    @PostMapping("/senha/recuperar")
+    public ResponseEntity<CadastroResponse> recuperarSenha(@Valid @RequestBody RecuperacaoSenhaRequest request) {
+        controller.solicitarRedefinicaoSenha(request.email());
+        return ResponseEntity.accepted().cacheControl(CacheControl.noStore())
+                .body(new CadastroResponse("Se houver uma conta com esse e-mail, enviaremos um link para criar "
+                        + "uma senha nova."));
+    }
+
+    @Operation(summary = "Redefinir senha", description = "Troca a senha pelo token do link, encerra todas as "
+            + "sessoes abertas do cliente e confirma o e-mail pendente. Link invalido, expirado ou usado: 400")
+    @PostMapping("/senha/redefinir")
+    public ResponseEntity<Void> redefinirSenha(@Valid @RequestBody RedefinicaoSenhaRequest request) {
+        controller.redefinirSenha(request.token(), request.senha());
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+    }
+
     @Operation(summary = "Renovar autenticacao", description = "Rotaciona o refresh token sem estender o prazo da sessao")
     @PostMapping("/refresh")
     public ResponseEntity<AuthResponse> refresh(@Valid @RequestBody RefreshRequest request) {

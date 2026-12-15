@@ -77,7 +77,7 @@ Leitores e colecionadores de mangás, principalmente jovens e adultos que consom
 - **Melhor Envio:**
   - cotação, compra e geração de etiquetas;
   - logística reversa;
-  - webhook de rastreio com assinatura HMAC.
+  - webhook de rastreio com assinatura HMAC, validada por uma Lambda e consumido por uma fila **AWS SQS**.
 - Regras automáticas:
   - o boleto ou PIX vencido cancela o pedido e devolve o estoque;
   - um pagamento que chega com o pedido já cancelado é estornado automaticamente.
@@ -113,7 +113,7 @@ flowchart LR
             INFRA --> INTF --> APPL --> DOM
         end
         DB[("PostgreSQL<br/>Flyway")]
-        SQS[["SQS<br/>eventos de cobrança"]]
+        SQS[["SQS<br/>eventos de cobrança e rastreio"]]
         ECR["ECR<br/>imagens"]
     end
 
@@ -128,7 +128,7 @@ flowchart LR
     INFRA -- "cobranças" --> ASAAS
     ASAAS -- "webhooks" --> SQS -- "listener" --> INFRA
     INFRA -- "cotação/envio" --> ME
-    ME -- "webhook de rastreio (HMAC)" --> INFRA
+    ME -- "webhook de rastreio (HMAC na Lambda)" --> SQS
     INFRA -- "consulta de CEP" --> CEP
     INFRA -.-> DD
 

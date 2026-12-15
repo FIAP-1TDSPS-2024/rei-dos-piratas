@@ -130,7 +130,7 @@ X-ApiNotas-Event: nfe.authorized
 
 Origem: [S-05] "Verificando a assinatura do webhook" (exemplos oficiais em PHP e Node.js). A regra é:
 `hash_hmac('sha256', "{timestamp}.{corpoBruto}", segredo)`, comparação em tempo constante e tolerância de 300 s.
-No nosso projeto, a versão Java segue o `HmacUtil` já existente (ver `webhooks.md`).
+No nosso projeto, a verificação fica na Lambda que publica na fila (ver `webhooks.md`).
 
 ## Modelos completos de código
 

@@ -126,4 +126,28 @@ class TokenUsuarioTest {
                 .doesNotContain(emitido.token().getTokenHash());
         assertThat(emitido.token().toString()).doesNotContain(emitido.token().getTokenHash());
     }
+
+    // --- redefinicao de senha: link curto ---
+
+    @Test
+    void tokenDeRedefinicaoDeSenhaValeSessentaMinutos() {
+        TokenEmitido emitido = TokenUsuario.emitir(CLIENTE_ID, FinalidadeToken.REDEFINICAO_SENHA, AGORA);
+
+        assertThat(emitido.token().getExpiraEm()).isEqualTo(AGORA.plus(Duration.ofMinutes(60)));
+    }
+
+    @Test
+    void tokenDeRedefinicaoDeSenhaEAceitoAteOFimDaValidade() {
+        TokenUsuario token = TokenUsuario.emitir(CLIENTE_ID, FinalidadeToken.REDEFINICAO_SENHA, AGORA).token();
+
+        assertThatCode(() -> token.usar(AGORA.plus(Duration.ofMinutes(59)))).doesNotThrowAnyException();
+    }
+
+    @Test
+    void tokenDeRedefinicaoDeSenhaERecusadoDepoisDeUmaHora() {
+        TokenUsuario token = TokenUsuario.emitir(CLIENTE_ID, FinalidadeToken.REDEFINICAO_SENHA, AGORA).token();
+
+        assertThatThrownBy(() -> token.usar(AGORA.plus(Duration.ofMinutes(60))))
+                .isInstanceOf(TokenInvalidoException.class);
+    }
 }

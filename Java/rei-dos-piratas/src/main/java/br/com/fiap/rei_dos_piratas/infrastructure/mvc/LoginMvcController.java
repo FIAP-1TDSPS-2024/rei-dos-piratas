@@ -42,7 +42,12 @@ public class LoginMvcController {
             @RequestParam(value = "logout", required = false) String logout,
             @RequestParam(value = "google", required = false) String google,
             @RequestParam(value = "confirmado", required = false) String confirmado,
+            @RequestParam(value = "senhaRedefinida", required = false) String senhaRedefinida,
             Model model) {
+
+        if (senhaRedefinida != null) {
+            model.addAttribute("senhaRedefinidaMessage", "Senha alterada! Entre com a nova senha.");
+        }
 
         if (confirmado != null) {
             model.addAttribute("confirmadoMessage", "E-mail confirmado! Entre com seu e-mail e senha.");

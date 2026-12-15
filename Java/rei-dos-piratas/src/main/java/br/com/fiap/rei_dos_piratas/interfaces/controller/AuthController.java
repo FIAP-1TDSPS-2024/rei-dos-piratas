@@ -17,6 +17,15 @@ public interface AuthController {
     /** Reenvia o link de confirmacao, sem revelar se a conta existe. */
     void reenviarConfirmacao(String email);
 
+    /** Envia o link de redefinicao de senha, sem revelar se a conta existe. */
+    void solicitarRedefinicaoSenha(String email);
+
+    /** Se o link de redefinicao ainda pode ser usado. */
+    boolean linkRedefinicaoSenhaValido(String token);
+
+    /** Troca a senha pelo link (TokenInvalidoException se invalido/expirado/usado; ValidacaoException se a senha nao vale). */
+    void redefinirSenha(String token, String senha);
+
     AuthResponse renovar(String refreshToken);
     void logout();
 }

@@ -651,6 +651,9 @@ public class PedidoServiceImpl implements PedidoService {
         return null;
     }
 
+    static final String MOTIVO_CANCELAMENTO_VENCIMENTO = "O prazo para pagamento terminou sem a confirmação do pagamento.";
+    static final String MOTIVO_CANCELAMENTO_RECUSA = "O pagamento com cartão não foi aprovado.";
+
     private static final Set<StatusEnum> ANTES_DA_POSTAGEM = EnumSet.of(StatusEnum.PREPARANDO_ENVIO,
             StatusEnum.AGUARDANDO_GERACAO_ETIQUETA, StatusEnum.AGUARDANDO_POSTAGEM);
 
@@ -733,20 +736,25 @@ public class PedidoServiceImpl implements PedidoService {
      * @param valorEstorno valor estornado, quando havia pagamento; {@code null} se não havia
      */
     private void enviarEmailDeCancelamento(Pedido pedido, BigDecimal valorEstorno) {
+        this.enviarEmailDoPedido(pedido.getId(), this.emailDeCancelamento(pedido, null, valorEstorno));
+    }
+
+    /**
+     * @param motivo        texto para o cliente (nunca a mensagem do fornecedor); {@code null} omite o motivo
+     * @param valorEstorno  valor estornado, quando havia pagamento; {@code null} se não havia
+     */
+    private SolicitacaoEmail emailDeCancelamento(Pedido pedido, String motivo, BigDecimal valorEstorno) {
         Map<String, Object> variaveis = new HashMap<>();
         variaveis.put("numeroPedido", pedido.getId());
         variaveis.put("linkPedido", this.linkPedido(pedido));
+        if (motivo != null) {
+            variaveis.put("motivo", motivo);
+        }
         if (valorEstorno != null) {
             variaveis.put("valorEstorno", valorEstorno);
         }
-        try {
-            this.emailService.enviar(new SolicitacaoEmail(pedido.getCliente(), TipoEmailEnum.CANCELAMENTO_PEDIDO,
-                    "Pedido nº " + pedido.getId() + " cancelado", variaveis, pedido.getId(), List.of()));
-            log.info("[EMAIL-PEDIDO] Cancelamento enviado - pedido ID={}", pedido.getId());
-        } catch (RuntimeException e) {
-            log.error("[EMAIL-PEDIDO] Falha ao enviar cancelamento - pedido ID={}, erro={}",
-                    pedido.getId(), e.getClass().getSimpleName());
-        }
+        return new SolicitacaoEmail(pedido.getCliente(), TipoEmailEnum.CANCELAMENTO_PEDIDO,
+                "Pedido nº " + pedido.getId() + " cancelado", variaveis, pedido.getId(), List.of());
     }
 
     /**
@@ -874,11 +882,11 @@ public class PedidoServiceImpl implements PedidoService {
     }
 
     /** Cobrança vencida sem pagamento (boleto/PIX): cancela e devolve o estoque uma única vez. */
-    private void registrarVencimento(Long pedidoId) {
+    private SolicitacaoEmail registrarVencimento(Long pedidoId) {
         Pedido pedido = this.findById(pedidoId);
         if (pedido.getStatus() != StatusEnum.AGUARDANDO_PAGAMENTO) {
             log.info("Vencimento ignorado para pedido ID={} — status atual={}", pedidoId, pedido.getStatus());
-            return;
+            return null;
         }
 
         log.info("Cancelando pedido ID={} por cobrança vencida e devolvendo estoque", pedidoId);
@@ -888,17 +896,20 @@ public class PedidoServiceImpl implements PedidoService {
             pedido.getPagamento().setStatus(StatusPagamentoEnum.CANCELADO);
         }
         this.repository.update(pedido);
+        return this.emailDeCancelamento(pedido, MOTIVO_CANCELAMENTO_VENCIMENTO, null);
     }
 
     /** Recusa do cartão pelo Asaas (captura ou análise de risco): cancela e devolve o estoque uma única vez. */
-    private void registrarRecusaPorEvento(Long pedidoId, EventoPagamento evento) {
+    private SolicitacaoEmail registrarRecusaPorEvento(Long pedidoId, EventoPagamento evento) {
         Pedido pedido = this.findById(pedidoId);
         if (pedido.getStatus() != StatusEnum.AGUARDANDO_PAGAMENTO) {
             log.info("Recusa ignorada para pedido ID={} — status atual={}", pedidoId, pedido.getStatus());
-            return;
+            return null;
         }
 
         this.registrarRecusa(pedido, evento.motivoRecusaOuPadrao());
+        // O motivo do Asaas fica só no pagamento: pode trazer detalhes do cartão
+        return this.emailDeCancelamento(pedido, MOTIVO_CANCELAMENTO_RECUSA, null);
     }
 
     /**
@@ -916,27 +927,31 @@ public class PedidoServiceImpl implements PedidoService {
         if (evento.tipo() == TipoEventoPagamento.CONFIRMADA || evento.tipo() == TipoEventoPagamento.RECEBIDA) {
             this.emitirNotaDeVenda(pedidoId);
         }
-        if (efeitos.confirmacaoPedido() != null) {
-            this.enviarConfirmacaoDoPedido(pedidoId, efeitos.confirmacaoPedido());
+        if (efeitos.email() != null) {
+            this.enviarEmailDoPedido(pedidoId, efeitos.email());
         }
     }
 
     /**
-     * O que o evento deixou para depois do commit: estorno do pagamento tardio e o e-mail de confirmação
-     * (só quando o evento liberou o pedido agora; evento repetido ou fora de ordem não reenvia).
+     * O que o evento deixou para depois do commit: estorno do pagamento tardio e o e-mail ao cliente (confirmação,
+     * quando o evento liberou o pedido agora, ou cancelamento, quando venceu ou foi recusado agora; evento repetido
+     * ou fora de ordem não reenvia).
      */
-    private record EfeitosEvento(boolean estornar, SolicitacaoEmail confirmacaoPedido) {
+    private record EfeitosEvento(boolean estornar, SolicitacaoEmail email) {
         static final EfeitosEvento NENHUM = new EfeitosEvento(false, null);
     }
 
-    /** Fora de transação. Falha do provedor não desfaz o pagamento: o e-mail fica gravado sem data de envio. */
-    private void enviarConfirmacaoDoPedido(Long pedidoId, SolicitacaoEmail solicitacao) {
+    /**
+     * Fora de transação. Falha do provedor não desfaz o pagamento nem o cancelamento: o e-mail fica gravado sem
+     * data de envio.
+     */
+    private void enviarEmailDoPedido(Long pedidoId, SolicitacaoEmail solicitacao) {
         try {
             this.emailService.enviar(solicitacao);
-            log.info("[EMAIL-PEDIDO] Confirmação enviada - pedido ID={}", pedidoId);
+            log.info("[EMAIL-PEDIDO] E-mail {} enviado - pedido ID={}", solicitacao.tipo(), pedidoId);
         } catch (RuntimeException e) {
-            log.error("[EMAIL-PEDIDO] Falha ao enviar confirmação - pedido ID={}, erro={}",
-                    pedidoId, e.getClass().getSimpleName());
+            log.error("[EMAIL-PEDIDO] Falha ao enviar e-mail {} - pedido ID={}, erro={}",
+                    solicitacao.tipo(), pedidoId, e.getClass().getSimpleName());
         }
     }
 
@@ -993,11 +1008,11 @@ public class PedidoServiceImpl implements PedidoService {
             }
             case RECUSADA -> {
                 log.warn("Pagamento com cartão recusado para pedido ID={} — evento={}", pedidoId, evento.tipoOriginal());
-                this.registrarRecusaPorEvento(pedidoId, evento);
+                return new EfeitosEvento(false, this.registrarRecusaPorEvento(pedidoId, evento));
             }
             case VENCIDA -> {
                 log.info("Cobrança vencida sem pagamento para pedido ID={}", pedidoId);
-                this.registrarVencimento(pedidoId);
+                return new EfeitosEvento(false, this.registrarVencimento(pedidoId));
             }
             case CRIADA, AUTORIZADA, REMOVIDA ->
                     log.info("Evento {} sem efeito no pedido ID={}", evento.tipoOriginal(), pedidoId);
