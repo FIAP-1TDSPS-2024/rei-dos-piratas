@@ -173,6 +173,55 @@ class PedidoControllerImplTest {
     }
 
     @Test
+    void simularPedido_DevolveOsValoresCalculadosPeloServico() {
+        PedidoInDto inDto = new PedidoInDto(FRETE_SERVICE_ID, 1L, List.of(new ItemProdutoInDto(1L, 2)),
+                br.com.fiap.rei_dos_piratas.domain.Enum.TipoPagamentoEnum.PIX, null, "natal");
+        when(clienteService.findById(1L)).thenReturn(criarCliente());
+        when(enderecoService.findById(1L)).thenReturn(criarEndereco());
+        when(produtoService.findById(1L)).thenReturn(criarProduto());
+        List<String> codigoRecebido = new java.util.ArrayList<>();
+        when(pedidoService.simularPedido(any(Pedido.class))).thenAnswer(inv -> {
+            Pedido p = inv.getArgument(0);
+            codigoRecebido.add(p.getCodigoCupom());
+            p.setValorFrete(new java.math.BigDecimal("20.00"));
+            p.aplicarCupom(7L, "NATAL", new br.com.fiap.rei_dos_piratas.domain.entity.cupom.AplicacaoCupom(
+                    List.of(new java.math.BigDecimal("10.00")), new java.math.BigDecimal("5.00")));
+            p.setValorTotal(p.calcularValorTotal());
+            return p;
+        });
+
+        var simulacao = pedidoController.simularPedido(inDto);
+
+        org.mockito.ArgumentCaptor<Pedido> captor = org.mockito.ArgumentCaptor.forClass(Pedido.class);
+        verify(pedidoService).simularPedido(captor.capture());
+        assertThat(codigoRecebido).containsExactly("natal");
+        java.math.BigDecimal subtotal = captor.getValue().getProdutosAdicionados().getFirst().subtotal();
+        assertThat(simulacao.subtotal()).isEqualByComparingTo(subtotal);
+        assertThat(simulacao.valorFrete()).isEqualByComparingTo("20.00");
+        assertThat(simulacao.descontoItens()).isEqualByComparingTo("10.00");
+        assertThat(simulacao.descontoFrete()).isEqualByComparingTo("5.00");
+        assertThat(simulacao.valorTotal()).isEqualByComparingTo(subtotal.add(new java.math.BigDecimal("5.00")));
+        assertThat(simulacao.codigoCupom()).isEqualTo("NATAL");
+        verify(pedidoService, never()).fazerPedido(any(Pedido.class));
+    }
+
+    @Test
+    void fazerPedido_RepassaOCodigoDoCupomAoPedido() {
+        PedidoInDto inDto = new PedidoInDto(FRETE_SERVICE_ID, 1L, List.of(new ItemProdutoInDto(1L, 2)),
+                br.com.fiap.rei_dos_piratas.domain.Enum.TipoPagamentoEnum.PIX, null, "natal10");
+        when(clienteService.findById(1L)).thenReturn(criarCliente());
+        when(enderecoService.findById(1L)).thenReturn(criarEndereco());
+        when(produtoService.findById(1L)).thenReturn(criarProduto());
+        when(pedidoService.fazerPedido(any(Pedido.class))).thenReturn(criarPedido(StatusEnum.AGUARDANDO_PAGAMENTO));
+
+        pedidoController.fazerPedido(inDto, "200.1.2.3");
+
+        org.mockito.ArgumentCaptor<Pedido> captor = org.mockito.ArgumentCaptor.forClass(Pedido.class);
+        verify(pedidoService).fazerPedido(captor.capture());
+        assertThat(captor.getValue().getCodigoCupom()).isEqualTo("natal10");
+    }
+
+    @Test
     void fazerPedido_CartaoSemDadosDoCartaoDeveLancarRegraDeNegocioSemChamarOServico() {
         // Arrange
         PedidoInDto inDto = new PedidoInDto(

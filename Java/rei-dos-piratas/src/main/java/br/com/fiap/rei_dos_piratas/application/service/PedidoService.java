@@ -20,6 +20,12 @@ public interface PedidoService {
     Page<Pedido> findAllByStatus(int pageNumber, int pageSize, StatusEnum status);
     Pedido findById(Long id);
     Pedido fazerPedido(Pedido pedido);
+
+    /**
+     * Prévia do checkout: frete do serviço escolhido, desconto do cupom (se informado) e total, calculados como na
+     * criação do pedido, sem gravar, sem baixar estoque e sem reservar o cupom.
+     */
+    Pedido simularPedido(Pedido pedido);
     /** {@code pagamentoCartao} é nulo para PIX/boleto e obrigatório para cartão. */
     Pedido fazerPedido(Pedido pedido, PagamentoCartao pagamentoCartao);
     String organizarPedidosParaEnvio(List<Long> pedidos);

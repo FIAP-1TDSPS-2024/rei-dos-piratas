@@ -20,6 +20,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.TreeSet;
 import java.util.stream.IntStream;
 
@@ -225,6 +226,43 @@ public class Cupom {
 
     public void desativar() {
         ativo = false;
+    }
+
+    public void reativar() {
+        ativo = true;
+    }
+
+    /**
+     * Aplica uma edição mantendo id, usos, situação (muda só por {@link #desativar}/{@link #reativar}), autor e data
+     * de criação. Cupom já usado só aceita mudar descrição, fim da validade e limites.
+     */
+    public Cupom editar(Cupom alteracao) {
+        if (usos > 0 && mudaDescontoOuCondicoes(alteracao)) {
+            throw new RegraDeNegocioException("O cupom já foi usado: só é possível alterar a descrição, o fim da "
+                    + "validade, os limites de uso e a situação. Para mudar o desconto ou as condições, crie outro cupom.");
+        }
+        return alteracao.toBuilder().id(id).usos(usos).ativo(ativo).funcionarioId(funcionarioId).criadoEm(criadoEm)
+                .build();
+    }
+
+    private boolean mudaDescontoOuCondicoes(Cupom outro) {
+        return !Objects.equals(codigo, outro.codigo)
+                || alvo != outro.alvo
+                || tipoDesconto != outro.tipoDesconto
+                || !mesmoValor(valor, outro.valor)
+                || !mesmoValor(valorMaximoDesconto, outro.valorMaximoDesconto)
+                || !Objects.equals(validoDe, outro.validoDe)
+                || !condicoes().equals(outro.condicoes());
+    }
+
+    private static boolean mesmoValor(BigDecimal a, BigDecimal b) {
+        return a == null ? b == null : b != null && a.compareTo(b) == 0;
+    }
+
+    /** As condições sem os ids: ordem do grupo e campo, operador e valor de cada regra. */
+    private List<String> condicoes() {
+        return grupos.stream().map(grupo -> grupo.getOrdem() + ":" + grupo.getRegras().stream()
+                .map(regra -> regra.getCampo() + " " + regra.getOperador() + " " + regra.getValor()).toList()).toList();
     }
 
     @Override

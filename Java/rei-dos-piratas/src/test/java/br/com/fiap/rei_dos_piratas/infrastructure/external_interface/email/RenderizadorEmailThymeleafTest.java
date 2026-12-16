@@ -148,6 +148,24 @@ class RenderizadorEmailThymeleafTest {
     }
 
     @Test
+    void confirmacaoDePedidoComCupomMostraODesconto() {
+        Map<String, Object> variaveis = exemplo(TipoEmailEnum.CONFIRMACAO_PEDIDO);
+        variaveis.put("codigoCupom", "NATAL");
+        variaveis.put("valorDesconto", new java.math.BigDecimal("15.00"));
+
+        String html = renderizador.renderizar(TipoEmailEnum.CONFIRMACAO_PEDIDO, variaveis);
+
+        assertThat(html).contains("Desconto (cupom NATAL)").contains("- R$ 15,00");
+    }
+
+    @Test
+    void confirmacaoDePedidoSemCupomNaoMostraDesconto() {
+        String html = renderizador.renderizar(TipoEmailEnum.CONFIRMACAO_PEDIDO, exemplo(TipoEmailEnum.CONFIRMACAO_PEDIDO));
+
+        assertThat(html).doesNotContain("Desconto");
+    }
+
+    @Test
     void acompanhamentoMostraORastreioSoQuandoInformado() {
         Map<String, Object> semRastreio = exemplo(TipoEmailEnum.ACOMPANHAMENTO_PEDIDO);
         Map<String, Object> comRastreio = exemplo(TipoEmailEnum.ACOMPANHAMENTO_PEDIDO);

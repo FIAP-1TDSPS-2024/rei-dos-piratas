@@ -34,4 +34,6 @@ public interface JpaPedidoEntityRepository extends JpaRepository<JpaPedidoEntity
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("UPDATE JpaPedidoEntity p SET p.status = :newStatus WHERE p.id IN :ids")
     void updateStatusBatch(@Param("ids") List<Long> ids, @Param("newStatus") StatusEnum newStatus);
+
+    long countByCliente_IdAndStatusNot(Long clienteId, br.com.fiap.rei_dos_piratas.domain.Enum.StatusEnum status);
 }

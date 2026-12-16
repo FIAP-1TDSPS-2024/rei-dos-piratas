@@ -62,8 +62,39 @@ public record PedidoOutDto(
         // PDF do boleto (só pagamento por boleto)
         String urlBoleto,
         // Status do pagamento (PENDENTE, CONFIRMADO, RECEBIDO, RECUSADO, CANCELADO, ESTORNADO)
-        br.com.fiap.rei_dos_piratas.domain.Enum.StatusPagamentoEnum statusPagamento
+        br.com.fiap.rei_dos_piratas.domain.Enum.StatusPagamentoEnum statusPagamento,
+        // Cupom usado no pedido (nulo sem cupom) e os descontos; valor_total já é líquido e valor_frete é o cheio
+        String codigoCupom,
+        BigDecimal descontoItens,
+        BigDecimal descontoFrete
 ) {
+    public PedidoOutDto(Long id, LocalDate dataPedido, LocalDate dataEntrega, LocalDate previsaoEntrega,
+                        LocalDate dataCancelamento, BigDecimal valorTotal, BigDecimal valorFrete, StatusEnum status,
+                        List<ItemProdutoOutDto> produtosAdicionados, String nomeCliente, String enderecoEntrega,
+                        String notaFiscal, UUID pedidoFrete, String protocoloEnvio, String statusEnvio,
+                        String tracking, String trackingUrl, TipoPagamentoEnum tipoPagamento, BigDecimal valorLiquido,
+                        String idCobranca, String urlBoleto,
+                        br.com.fiap.rei_dos_piratas.domain.Enum.StatusPagamentoEnum statusPagamento) {
+        this(id, dataPedido, dataEntrega, previsaoEntrega, dataCancelamento, valorTotal, valorFrete, status,
+                produtosAdicionados, nomeCliente, enderecoEntrega, notaFiscal, pedidoFrete, protocoloEnvio,
+                statusEnvio, tracking, trackingUrl, tipoPagamento, valorLiquido, idCobranca, urlBoleto, statusPagamento,
+                null, BigDecimal.ZERO, BigDecimal.ZERO);
+    }
+
+    /** Desconto do cupom nos itens mais o do frete; zero sem cupom. */
+    public BigDecimal descontoTotal() {
+        BigDecimal itens = descontoItens == null ? BigDecimal.ZERO : descontoItens;
+        return descontoFrete == null ? itens : itens.add(descontoFrete);
+    }
+
+    /** Frete efetivamente cobrado (frete menos o desconto do cupom de frete). */
+    public BigDecimal freteCobrado() {
+        if (valorFrete == null) {
+            return null;
+        }
+        return descontoFrete == null ? valorFrete : valorFrete.subtract(descontoFrete);
+    }
+
     public PedidoOutDto(Long id, LocalDate dataPedido, LocalDate dataEntrega, LocalDate previsaoEntrega,
                         LocalDate dataCancelamento, BigDecimal valorTotal, BigDecimal valorFrete, StatusEnum status,
                         List<ItemProdutoOutDto> produtosAdicionados, String nomeCliente, String enderecoEntrega,

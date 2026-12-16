@@ -17,6 +17,9 @@ public interface PedidoController {
     PedidoOutDto findById(Long id);
     /** {@code ipRemoto}: IP do comprador, exigido pelo Asaas nos pagamentos com cartão. */
     PedidoOutDto fazerPedido(PedidoInDto pedido, String ipRemoto);
+
+    /** Prévia de frete, desconto do cupom e total do pedido do cliente logado, sem criar nada. */
+    br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.SimulacaoPedidoOutDto simularPedido(PedidoInDto pedido);
     String organizarPedidosParaEnvio(List<Long> pedidos);
     Map<Long, String> gerarEtiquetasParaEnvio(List<Long> pedidos);
     String imprimirEtiquetasEnvio(List<Long> pedidos);

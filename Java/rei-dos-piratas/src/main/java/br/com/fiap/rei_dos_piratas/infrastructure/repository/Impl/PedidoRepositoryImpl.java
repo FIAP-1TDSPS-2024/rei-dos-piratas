@@ -57,6 +57,11 @@ public class PedidoRepositoryImpl implements PedidoRepository {
     }
 
     @Override
+    public long contarPedidosNaoCancelados(Long clienteId) {
+        return this.repository.countByCliente_IdAndStatusNot(clienteId, StatusEnum.CANCELADO);
+    }
+
+    @Override
     @Transactional
     public Pedido create(Pedido pedido) {
         log.debug("[REPO-PEDIDO] Persistindo novo pedido no banco");

@@ -1,5 +1,6 @@
 package br.com.fiap.rei_dos_piratas.domain.repository;
 
+import br.com.fiap.rei_dos_piratas.domain.entity.Page;
 import br.com.fiap.rei_dos_piratas.domain.entity.cupom.Cupom;
 
 import java.util.Optional;
@@ -14,6 +15,9 @@ public interface CupomRepository {
 
     /** @throws java.util.NoSuchElementException se o id não existe */
     Cupom findById(Long id);
+
+    /** Do mais recente para o mais antigo. */
+    Page<Cupom> listar(int pageNumber, int pageSize);
 
     /** Procura pelo código já normalizado ({@link Cupom#normalizarCodigo}). */
     Optional<Cupom> findByCodigo(String codigo);

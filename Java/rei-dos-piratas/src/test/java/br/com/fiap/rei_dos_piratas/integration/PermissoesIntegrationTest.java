@@ -439,6 +439,59 @@ class PermissoesIntegrationTest {
     }
 
     @Test
+    void cuponsSaoDosPerfisDeFuncionario() {
+        @SuppressWarnings("unchecked")
+        java.util.List<String> perfis = em.createNativeQuery("""
+                SELECT p.nome FROM PERFIL_ROLES pr JOIN PERFIS p ON p.id = pr.perfil_id JOIN ROLES r ON r.id = pr.role_id
+                WHERE r.nome = 'CUPOM_WRITE' ORDER BY p.nome""").getResultList();
+
+        org.assertj.core.api.Assertions.assertThat(perfis).containsExactly("ADMIN", "USER");
+    }
+
+    @Test
+    void cuponsSaoSoDeQuemTemCupomWrite() throws Exception {
+        mvc.perform(post("/auth/cadastro").contentType(MediaType.APPLICATION_JSON).content("""
+                {"user_name":"cliente_cupom", "nome_completo":"Cliente Cupom", "email":"cliente-cupom@example.com",
+                 "senha":"SenhaSegura123", "data_nascimento":"1990-01-01", "sexo":"F",
+                 "cpf":"39053344705", "celular":"11987654325"}
+                """))
+                .andExpect(status().isCreated());
+        confirmarEmailDosClientesCadastrados();
+        em.flush();
+        em.clear();
+        String clienteToken = mapper.readTree(mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"cliente-cupom@example.com\",\"password\":\"SenhaSegura123\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("token").asText();
+        String corpo = """
+                {"codigo":"PERMISSAO10", "alvo":"ITENS", "tipo_desconto":"PERCENTUAL", "valor":10,
+                 "valido_de":"2026-12-01T03:00:00Z", "valido_ate":"2027-01-01T03:00:00Z"}
+                """;
+
+        // API
+        mvc.perform(get("/cupons")).andExpect(status().is4xxClientError());
+        mvc.perform(get("/cupons").header("Authorization", "Bearer " + clienteToken)).andExpect(status().isForbidden());
+        mvc.perform(get("/cupons/catalogo").header("Authorization", "Bearer " + clienteToken))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/cupons").header("Authorization", "Bearer " + clienteToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/cupons/catalogo").header("Authorization", "Bearer " + token)).andExpect(status().isOk());
+        mvc.perform(post("/cupons").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.codigo").value("PERMISSAO10"));
+        mvc.perform(get("/cupons").header("Authorization", "Bearer " + token)).andExpect(status().isOk());
+
+        // Painel web
+        mvc.perform(get("/web/cupons").cookie(new Cookie("jwt_token", clienteToken))).andExpect(status().isForbidden());
+        mvc.perform(get("/web/cupons").accept(MediaType.TEXT_HTML)).andExpect(status().is3xxRedirection());
+        mvc.perform(get("/web/cupons").cookie(new Cookie("jwt_token", token)))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("PERMISSAO10")));
+        mvc.perform(get("/web/cupons/novo").cookie(new Cookie("jwt_token", token))).andExpect(status().isOk());
+    }
+
+    @Test
     void visualizacaoPublicaDeImagemSoAssinaImagensDeProduto() throws Exception {
         mvc.perform(get("/produtos/imagem/visualizar").param("key", "financeiro/relatorio.pdf"))
                 .andExpect(status().isBadRequest());

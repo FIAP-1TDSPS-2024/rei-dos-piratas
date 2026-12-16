@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.util.List;
 
 import static br.com.fiap.rei_dos_piratas.domain.entity.cupom.CupomFixture.*;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -90,6 +91,105 @@ class CupomTest {
         cupom.desativar();
 
         assertThat(cupom.isAtivo()).isFalse();
+    }
+
+    @Test
+    void reativarDeixaOCupomAtivo() {
+        Cupom cupom = cupom().ativo(false).build();
+
+        cupom.reativar();
+
+        assertThat(cupom.isAtivo()).isTrue();
+    }
+
+    private static Cupom gravado(int usos) {
+        return cupom().id(7L).usos(usos).funcionarioId(1L).criadoEm(AGORA.minus(Duration.ofDays(2)))
+                .grupos(List.of(grupo(regra(CampoRegraCupom.PEDIDO_UF_ENTREGA, OperadorRegraCupom.IGUAL, "SP"))))
+                .build();
+    }
+
+    @Test
+    void edicaoDeCupomSemUsoTrocaTudoMenosIdentidadeEHistorico() {
+        Cupom alteracao = cupom().id(null).codigo("NOVOCODIGO").alvo(AlvoDescontoEnum.FRETE).valor(new BigDecimal("50"))
+                .usos(99).funcionarioId(2L).criadoEm(AGORA).ativo(false)
+                .grupos(List.of(grupo(regra(CampoRegraCupom.PEDIDO_UF_ENTREGA, OperadorRegraCupom.IGUAL, "RJ"))))
+                .build();
+
+        Cupom editado = gravado(0).editar(alteracao);
+
+        assertThat(editado.getId()).isEqualTo(7L);
+        assertThat(editado.getUsos()).isZero();
+        assertThat(editado.getFuncionarioId()).isEqualTo(1L);
+        assertThat(editado.getCriadoEm()).isEqualTo(AGORA.minus(Duration.ofDays(2)));
+        assertThat(editado.getCodigo()).isEqualTo("NOVOCODIGO");
+        assertThat(editado.getAlvo()).isEqualTo(AlvoDescontoEnum.FRETE);
+        assertThat(editado.getValor()).isEqualByComparingTo("50");
+        assertThat(editado.getGrupos().get(0).getRegras().get(0).getValor()).isEqualTo("RJ");
+    }
+
+    @Test
+    void cupomUsadoAceitaMudarDescricaoFimDaValidadeELimites() {
+        Cupom gravado = gravado(3);
+        Cupom alteracao = gravado.toBuilder().id(null).descricao("Nova descrição").validoAte(AGORA.plus(Duration.ofDays(60)))
+                .limiteUsos(10).limiteUsosPorCliente(2).build();
+
+        Cupom editado = gravado.editar(alteracao);
+
+        assertThat(editado.getDescricao()).isEqualTo("Nova descrição");
+        assertThat(editado.getValidoAte()).isEqualTo(AGORA.plus(Duration.ofDays(60)));
+        assertThat(editado.getLimiteUsos()).isEqualTo(10);
+        assertThat(editado.getLimiteUsosPorCliente()).isEqualTo(2);
+        assertThat(editado.getUsos()).isEqualTo(3);
+    }
+
+    @Test
+    void edicaoMantemASituacaoAtual() {
+        Cupom ativo = gravado(0);
+        Cupom inativo = gravado(2).toBuilder().ativo(false).build();
+
+        assertThat(ativo.editar(ativo.toBuilder().id(null).ativo(false).build()).isAtivo()).isTrue();
+        assertThat(inativo.editar(inativo.toBuilder().id(null).ativo(true).build()).isAtivo()).isFalse();
+    }
+
+    @Test
+    void cupomUsadoAceitaAsMesmasCondicoesMesmoSemOsIds() {
+        Cupom gravado = gravado(3);
+        Cupom alteracao = gravado.toBuilder()
+                .grupos(List.of(grupo(regra(CampoRegraCupom.PEDIDO_UF_ENTREGA, OperadorRegraCupom.IGUAL, "SP"))))
+                .build();
+
+        assertThatCode(() -> gravado.editar(alteracao)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void cupomUsadoRecusaMudarODesconto() {
+        Cupom gravado = gravado(1);
+        String mensagem = "O cupom já foi usado: só é possível alterar a descrição, o fim da validade, os limites "
+                + "de uso e a situação. Para mudar o desconto ou as condições, crie outro cupom.";
+
+        assertThatThrownBy(() -> gravado.editar(gravado.toBuilder().codigo("OUTRO").build()))
+                .isInstanceOf(RegraDeNegocioException.class).hasMessage(mensagem);
+        assertThatThrownBy(() -> gravado.editar(gravado.toBuilder().alvo(AlvoDescontoEnum.FRETE).build()))
+                .isInstanceOf(RegraDeNegocioException.class).hasMessage(mensagem);
+        assertThatThrownBy(() -> gravado.editar(gravado.toBuilder().tipoDesconto(TipoDescontoEnum.VALOR_FIXO).build()))
+                .isInstanceOf(RegraDeNegocioException.class).hasMessage(mensagem);
+        assertThatThrownBy(() -> gravado.editar(gravado.toBuilder().valor(new BigDecimal("11")).build()))
+                .isInstanceOf(RegraDeNegocioException.class).hasMessage(mensagem);
+        assertThatThrownBy(() -> gravado.editar(gravado.toBuilder().valorMaximoDesconto(BigDecimal.TEN).build()))
+                .isInstanceOf(RegraDeNegocioException.class).hasMessage(mensagem);
+        assertThatThrownBy(() -> gravado.editar(gravado.toBuilder().validoDe(AGORA).build()))
+                .isInstanceOf(RegraDeNegocioException.class).hasMessage(mensagem);
+        assertThatThrownBy(() -> gravado.editar(gravado.toBuilder().grupos(List.of(
+                grupo(regra(CampoRegraCupom.PEDIDO_UF_ENTREGA, OperadorRegraCupom.IGUAL, "RJ")))).build()))
+                .isInstanceOf(RegraDeNegocioException.class).hasMessage(mensagem);
+    }
+
+    @Test
+    void valorComOutraEscalaNaoContaComoMudanca() {
+        Cupom gravado = gravado(1);
+
+        assertThatCode(() -> gravado.editar(gravado.toBuilder().valor(new BigDecimal("10.00")).build()))
+                .doesNotThrowAnyException();
     }
 
     @Test

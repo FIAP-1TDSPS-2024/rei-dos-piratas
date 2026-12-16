@@ -183,6 +183,71 @@ class ContaClienteMvcControllerTest {
     }
 
     @Test
+    void finalizarComCupomEnviaOCodigoDoCupom() throws Exception {
+        when(pedidos.fazerPedido(any(), any())).thenReturn(pedido(TipoPagamentoEnum.PIX, StatusEnum.AGUARDANDO_PAGAMENTO, StatusPagamentoEnum.PENDENTE));
+
+        mvc.perform(post("/web/conta/checkout").param("enderecoId", "3").param("freteServiceId", "2")
+                        .param("tipoPagamento", "PIX").param("codigoCupom", "NATAL10"))
+                .andExpect(redirectedUrl("/web/conta/pedidos/10/pagamento"));
+
+        ArgumentCaptor<PedidoInDto> captor = ArgumentCaptor.forClass(PedidoInDto.class);
+        verify(pedidos).fazerPedido(captor.capture(), any());
+        assertThat(captor.getValue().codigoCupom()).isEqualTo("NATAL10");
+    }
+
+    @Test
+    void cupomRecusadoNoFinalizarVoltaAoCheckoutComAMensagemSemLimparOCarrinho() throws Exception {
+        when(pedidos.fazerPedido(any(), any())).thenThrow(
+                new br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException("O cupom expirou."));
+
+        mvc.perform(post("/web/conta/checkout").param("enderecoId", "3").param("freteServiceId", "2")
+                        .param("tipoPagamento", "PIX").param("codigoCupom", "VELHO"))
+                .andExpect(redirectedUrl("/web/conta/checkout?enderecoId=3"))
+                .andExpect(flash().attribute("errorMessage", "O cupom expirou."));
+        verify(carrinho, never()).limparCarrinho();
+    }
+
+    @Test
+    void simulacaoDoCheckoutDevolveOsValoresComOsItensDoCarrinhoEmJson() throws Exception {
+        when(pedidos.simularPedido(any())).thenReturn(new br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.SimulacaoPedidoOutDto(
+                new BigDecimal("91.80"), new BigDecimal("21.20"), new BigDecimal("9.18"), BigDecimal.ZERO,
+                new BigDecimal("103.82"), "NATAL10"));
+
+        mvc.perform(get("/web/conta/checkout/simulacao").param("enderecoId", "3").param("freteServiceId", "2")
+                        .param("tipoPagamento", "PIX").param("codigoCupom", "natal10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.desconto_itens").value(9.18))
+                .andExpect(jsonPath("$.valor_total").value(103.82))
+                .andExpect(jsonPath("$.codigo_cupom").value("NATAL10"));
+
+        ArgumentCaptor<PedidoInDto> captor = ArgumentCaptor.forClass(PedidoInDto.class);
+        verify(pedidos).simularPedido(captor.capture());
+        assertThat(captor.getValue()).isEqualTo(new PedidoInDto(2L, 3L, List.of(new ItemProdutoInDto(7L, 2)),
+                TipoPagamentoEnum.PIX, null, "natal10"));
+        verify(pedidos, never()).fazerPedido(any(), any());
+    }
+
+    @Test
+    void simulacaoComCupomQueNaoSeAplicaResponde400ComAMensagem() throws Exception {
+        when(pedidos.simularPedido(any())).thenThrow(
+                new br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException("Cupom não encontrado."));
+
+        mvc.perform(get("/web/conta/checkout/simulacao").param("enderecoId", "3").param("freteServiceId", "2")
+                        .param("tipoPagamento", "PIX").param("codigoCupom", "NADA"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Cupom não encontrado."));
+    }
+
+    @Test
+    void checkoutComFreteTemOCampoDeCupomNoFormularioDoPedido() throws Exception {
+        String pagina = paginaDoCheckoutComFrete();
+
+        assertThat(pagina).contains("data-cupom");
+        assertThat(pagina).containsPattern("<input[^>]*name=\"codigoCupom\"");
+        assertThat(pagina).contains("data-cupom-aplicar", "data-cupom-mensagem", "data-cupom-resumo");
+    }
+
+    @Test
     void finalizarComCartaoNovoDeveEnviarOCartaoAsParcelasEOIpDoComprador() throws Exception {
         // Arrange
         when(pedidos.fazerPedido(any(), any())).thenReturn(pedido(TipoPagamentoEnum.CREDIT_CARD, StatusEnum.AGUARDANDO_PAGAMENTO, StatusPagamentoEnum.CONFIRMADO));
@@ -297,6 +362,38 @@ class ContaClienteMvcControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(view().name("conta/pedidos"))
                 .andExpect(content().string(containsString("/web/conta/pedidos/10")));
+    }
+
+    private PedidoOutDto pedidoComCupom() {
+        return new PedidoOutDto(10L, LocalDate.now(), null, null, null, new BigDecimal("98.82"), new BigDecimal("21.20"),
+                StatusEnum.AGUARDANDO_PAGAMENTO, List.of(new ItemProdutoOutDto(manga, 2, new BigDecimal("45.90"), 31L,
+                new BigDecimal("9.18"))), "Cliente", "Praça da Sé, 45", null, null, null, null, null, null,
+                TipoPagamentoEnum.PIX, null, "pay_1", null, StatusPagamentoEnum.PENDENTE,
+                "NATAL10", new BigDecimal("9.18"), new BigDecimal("5.00"));
+    }
+
+    @Test
+    void detalheDoPedidoComCupomMostraODesconto() throws Exception {
+        when(pedidos.findById(10L)).thenReturn(pedidoComCupom());
+        when(pedidos.listarEstornos(10L)).thenReturn(List.of());
+        when(devolucoes.findAllByPedidoId(10L)).thenReturn(List.of());
+
+        String pagina = mvc.perform(get("/web/conta/pedidos/10"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        assertThat(pagina).contains("Desconto (cupom NATAL10)").contains("- R$ 14,18");
+    }
+
+    @Test
+    void detalheDoPedidoSemCupomNaoMostraDesconto() throws Exception {
+        when(pedidos.findById(10L)).thenReturn(pedido(TipoPagamentoEnum.PIX, StatusEnum.AGUARDANDO_PAGAMENTO, StatusPagamentoEnum.PENDENTE));
+        when(pedidos.listarEstornos(10L)).thenReturn(List.of());
+        when(devolucoes.findAllByPedidoId(10L)).thenReturn(List.of());
+
+        String pagina = mvc.perform(get("/web/conta/pedidos/10"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        assertThat(pagina).doesNotContain("Desconto (cupom");
     }
 
     @Test

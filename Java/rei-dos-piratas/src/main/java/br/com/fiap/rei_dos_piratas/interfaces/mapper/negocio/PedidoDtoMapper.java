@@ -53,7 +53,10 @@ public class PedidoDtoMapper {
                 pagamento != null ? pagamento.getValorLiquido() : null,
                 pagamento != null ? pagamento.getIdCobranca() : null,
                 pagamento != null ? pagamento.getUrlBoleto() : null,
-                pagamento != null ? pagamento.getStatus() : null
+                pagamento != null ? pagamento.getStatus() : null,
+                pedido.getCodigoCupom(),
+                pedido.getDescontoItens(),
+                pedido.getDescontoFrete()
         );
     }
 

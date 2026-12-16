@@ -127,6 +127,7 @@ class PedidoFluxoIntegrationTest {
             sql("DELETE FROM CARTOES_CLIENTE WHERE cliente_id=9601");
             sql("DELETE FROM DEVOLUCAO_ITENS WHERE devolucao_id IN (SELECT id FROM DEVOLUCOES WHERE pedido_id IN (SELECT id FROM PEDIDOS WHERE cliente_id=9601))");
             sql("DELETE FROM DEVOLUCOES WHERE pedido_id IN (SELECT id FROM PEDIDOS WHERE cliente_id=9601)");
+            sql("DELETE FROM USOS_CUPOM WHERE cliente_id=9601");
             sql("DELETE FROM PEDIDO_PRODUTO WHERE pedido_id IN (SELECT id FROM PEDIDOS WHERE cliente_id=9601)");
             sql("DELETE FROM PEDIDOS WHERE cliente_id=9601");
             sql("DELETE FROM CARRINHO_PRODUTO WHERE carrinho_id=9601");
@@ -134,6 +135,7 @@ class PedidoFluxoIntegrationTest {
             sql("DELETE FROM CLIENTES WHERE id=9601");
             sql("DELETE FROM CARRINHOS WHERE id=9601");
             sql("DELETE FROM PRODUTOS WHERE id=9601");
+            sql("DELETE FROM CUPONS WHERE id=9601");
             return null;
         });
         SecurityContextHolder.clearContext();
@@ -338,6 +340,68 @@ class PedidoFluxoIntegrationTest {
         assertThat(pedidos.organizarPedidosParaEnvio(List.of(pago.getId(),pendente.getId()))).isNull();
         assertThat(pedidos.findById(pago.getId()).getStatus()).isEqualTo(StatusEnum.AGUARDANDO_GERACAO_ETIQUETA);
         assertThat(pedidos.findById(pendente.getId()).getStatus()).isEqualTo(StatusEnum.AGUARDANDO_PAGAMENTO);
+    }
+
+    void criarCupom(Integer limiteUsos) {
+        banco(() -> {
+            sql("INSERT INTO CUPONS (id,codigo,alvo_desconto,tipo_desconto,valor,valido_de,valido_ate,limite_usos,"
+                    + "ativo,funcionario_id,criado_em) VALUES (9601,'FLUXO10','ITENS','PERCENTUAL',10,"
+                    + "TIMESTAMP WITH TIME ZONE '2020-01-01 00:00:00+00',TIMESTAMP WITH TIME ZONE '2099-01-01 00:00:00+00',"
+                    + (limiteUsos == null ? "NULL" : limiteUsos) + ",true,1,TIMESTAMP WITH TIME ZONE '2020-01-01 00:00:00+00')");
+            return null;
+        });
+    }
+
+    Pedido comCupom(String codigo) {
+        Pedido pedido = novoPedido();
+        pedido.setCodigoCupom(codigo);
+        return pedido;
+    }
+
+    @Test
+    void pedidoComCupomCobraOValorLiquidoEOCancelamentoDevolveOUso() {
+        criarCupom(null);
+
+        Pedido pedido = pedidos.fazerPedido(comCupom("fluxo10"));
+
+        // 3 x 29,90 = 89,70; 10% = 8,97; frete 10,25
+        Pedido gravado = pedidos.findById(pedido.getId());
+        assertThat(gravado.getCodigoCupom()).isEqualTo("FLUXO10");
+        assertThat(gravado.getDescontoItens()).isEqualByComparingTo("8.97");
+        assertThat(gravado.getValorTotal()).isEqualByComparingTo("90.98");
+        assertThat(gravado.getPagamento().getValor()).isEqualByComparingTo("90.98");
+        assertThat(gravado.getProdutosAdicionados().getFirst().getValorDesconto()).isEqualByComparingTo("8.97");
+        assertThat(((Number) valor("SELECT usos FROM CUPONS WHERE id=9601")).intValue()).isEqualTo(1);
+        assertThat(((Number) valor("SELECT COUNT(*) FROM USOS_CUPOM WHERE pedido_id=" + pedido.getId()
+                + " AND liberado_em IS NULL AND valor_desconto=8.97")).intValue()).isEqualTo(1);
+
+        pedidos.cancelarPedido(pedido.getId());
+
+        assertThat(((Number) valor("SELECT usos FROM CUPONS WHERE id=9601")).intValue()).isZero();
+        assertThat(((Number) valor("SELECT COUNT(*) FROM USOS_CUPOM WHERE pedido_id=" + pedido.getId()
+                + " AND liberado_em IS NOT NULL")).intValue()).isEqualTo(1);
+    }
+
+    @Test
+    void cupomEsgotadoRecusaOPedidoSemGravarNemBaixarEstoque() {
+        criarCupom(1);
+        pedidos.fazerPedido(comCupom("FLUXO10"));
+
+        assertThatThrownBy(() -> pedidos.fazerPedido(comCupom("FLUXO10")))
+                .isInstanceOf(br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException.class)
+                .hasMessage("O cupom esgotou.");
+
+        assertThat(((Number) valor("SELECT COUNT(*) FROM PEDIDOS WHERE cliente_id=9601")).intValue()).isEqualTo(1);
+        assertThat(((Number) valor("SELECT estoque FROM PRODUTOS WHERE id=9601")).intValue()).isEqualTo(97);
+        assertThat(((Number) valor("SELECT usos FROM CUPONS WHERE id=9601")).intValue()).isEqualTo(1);
+    }
+
+    @Test
+    void cupomInexistenteRecusaOPedido() {
+        assertThatThrownBy(() -> pedidos.fazerPedido(comCupom("NAOEXISTE")))
+                .isInstanceOf(br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException.class)
+                .hasMessage("Cupom não encontrado.");
+        assertThat(((Number) valor("SELECT COUNT(*) FROM PEDIDOS WHERE cliente_id=9601")).intValue()).isZero();
     }
 
     @Test

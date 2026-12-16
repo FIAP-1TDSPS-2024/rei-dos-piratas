@@ -93,7 +93,8 @@ public class GatewayNfeSysVelox implements GatewayNfe {
 
     private static NfeRequestItemDto item(ItemNotaFiscal i) {
         return new NfeRequestItemDto(i.descricao(), i.ncm(), i.cfop(), i.unidade(), i.csosn(), i.cstPis(),
-                i.cstCofins(), i.origem(), i.cest(), i.quantidade(), centavos(i.precoUnitario()));
+                i.cstCofins(), i.origem(), i.cest(), i.quantidade(), centavos(i.precoUnitario()),
+                i.desconto().signum() > 0 ? centavos(i.desconto()) : null);
     }
 
     private static NfeRequestDestinatarioDto destinatario(DestinatarioNotaFiscal d) {

@@ -87,8 +87,18 @@ public class PedidoControllerImpl implements PedidoController {
     }
 
     @Override
-    public PedidoOutDto fazerPedido(PedidoInDto pedido, String ipRemoto) {
+    public br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.SimulacaoPedidoOutDto simularPedido(PedidoInDto pedido) {
+        Pedido simulado = this.service.simularPedido(this.montarPedido(pedido));
+        java.math.BigDecimal subtotal = simulado.getProdutosAdicionados().stream()
+                .map(ItemProdutoPedido::subtotal)
+                .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+        return new br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.SimulacaoPedidoOutDto(subtotal,
+                simulado.getValorFrete(), simulado.getDescontoItens(), simulado.getDescontoFrete(),
+                simulado.getValorTotal(), simulado.getCodigoCupom());
+    }
 
+    /** Pedido do cliente logado com os itens, o endereço, o frete escolhido e o cupom informado. */
+    private Pedido montarPedido(PedidoInDto pedido) {
         Cliente cliente = clienteService.findById(this.usuarioAtual.identidade().id());
 
         List<ItemProdutoPedido> items = pedido
@@ -102,6 +112,13 @@ public class PedidoControllerImpl implements PedidoController {
         Endereco enderecoEntrega = this.enderecoService.findById(pedido.EnderecoEntregaId());
 
         Pedido pedidoEntity = PedidoDtoMapper.toEntity(cliente, enderecoEntrega, items, pedido.freteServiceId(), pedido.tipoPagamento());
+        pedidoEntity.setCodigoCupom(pedido.codigoCupom());
+        return pedidoEntity;
+    }
+
+    @Override
+    public PedidoOutDto fazerPedido(PedidoInDto pedido, String ipRemoto) {
+        Pedido pedidoEntity = this.montarPedido(pedido);
 
         if (pedidoEntity.getTipoPagamento().equals(TipoPagamentoEnum.CREDIT_CARD)) {
 

@@ -77,6 +77,30 @@ class DevolucaoReembolsoTest {
     }
 
     @Test
+    void itemComDescontoDeCupomReembolsaOValorPagoProporcional() {
+        manga.setValorDesconto(new BigDecimal("10.00")); // 2 x 45,90 = 91,80, pago 81,80
+        Devolucao devolucao = devolucao(false, List.of(new ItemDevolucao(null, manga, 1)));
+
+        assertThat(devolucao.valorAReembolsar()).isEqualByComparingTo("40.90");
+    }
+
+    @Test
+    void arrependimentoComCupomDeFreteReembolsaSoOFretePago() {
+        Devolucao devolucao = devolucao(true, List.of(new ItemDevolucao(null, manga, 2), new ItemDevolucao(null, box, 1)));
+        devolucao.getPedido().setDescontoFrete(new BigDecimal("21.19"));
+
+        assertThat(devolucao.valorAReembolsar()).isEqualByComparingTo("211.80");
+    }
+
+    @Test
+    void arrependimentoComCupomParcialDeFreteReembolsaADiferenca() {
+        Devolucao devolucao = devolucao(true, List.of(new ItemDevolucao(null, manga, 2), new ItemDevolucao(null, box, 1)));
+        devolucao.getPedido().setDescontoFrete(new BigDecimal("10.00"));
+
+        assertThat(devolucao.valorAReembolsar()).isEqualByComparingTo("222.99");
+    }
+
+    @Test
     void mesmaDevolucaoNaoPodeSerEstornadaDuasVezes() {
         // Arrange
         Pagamento pagamento = Pagamento.pendente(TipoPagamentoEnum.PIX);

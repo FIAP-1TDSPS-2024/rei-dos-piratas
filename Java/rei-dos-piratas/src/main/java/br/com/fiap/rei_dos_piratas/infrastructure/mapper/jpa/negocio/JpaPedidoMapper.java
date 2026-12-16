@@ -6,10 +6,12 @@ import br.com.fiap.rei_dos_piratas.infrastructure.mapper.jpa.endereco.JpaEnderec
 import br.com.fiap.rei_dos_piratas.infrastructure.mapper.jpa.fiscal.JpaNotaFiscalMapper;
 import br.com.fiap.rei_dos_piratas.infrastructure.mapper.jpa.usuarios.JpaClienteMapper;
 
+import java.math.BigDecimal;
+
 public class JpaPedidoMapper {
 
     public static Pedido toEntity(JpaPedidoEntity jpaPedidoEntity) {
-        return new Pedido(
+        Pedido pedido = new Pedido(
                 jpaPedidoEntity.getId(),
                 jpaPedidoEntity.getDataPedido(),
                 jpaPedidoEntity.getDataEntrega(),
@@ -34,6 +36,11 @@ public class JpaPedidoMapper {
                 jpaPedidoEntity.getTracking(),
                 jpaPedidoEntity.getTrackingUrl(),
                 JpaPagamentoMapper.toEntity(jpaPedidoEntity.getPagamento()));
+        pedido.setCupomId(jpaPedidoEntity.getCupomId());
+        pedido.setCodigoCupom(jpaPedidoEntity.getCodigoCupom());
+        pedido.setDescontoItens(jpaPedidoEntity.getDescontoItens());
+        pedido.setDescontoFrete(jpaPedidoEntity.getDescontoFrete());
+        return pedido;
     }
 
     public static JpaPedidoEntity toJpaEntity(Pedido pedido) {
@@ -70,6 +77,9 @@ public class JpaPedidoMapper {
                 .getProdutosAdicionados()
                 .forEach(produtosPedido -> produtosPedido.setPedido(jpaPedido));
 
+        jpaPedido.setCupomId(pedido.getCupomId());
+        jpaPedido.setDescontoItens(pedido.getDescontoItens() == null ? BigDecimal.ZERO : pedido.getDescontoItens());
+        jpaPedido.setDescontoFrete(pedido.getDescontoFrete() == null ? BigDecimal.ZERO : pedido.getDescontoFrete());
         jpaPedido.setPagamento(JpaPagamentoMapper.toJpaEntity(pedido.getPagamento(), jpaPedido));
         jpaPedido.setNotaFiscal(JpaNotaFiscalMapper.toJpaEntity(pedido.getNotaFiscal(), jpaPedido));
 

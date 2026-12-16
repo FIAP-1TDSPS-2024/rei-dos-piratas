@@ -122,6 +122,24 @@
                     Sandbox: 4444 4444 4444 4444 aprova; 5184 0197 4037 3151 é recusado.</p>
             </fieldset>
 
+            <!-- Cupom: "Aplicar" só mostra a prévia; o código vai com o pedido e é validado de novo ao confirmar -->
+            <fieldset class="space-y-2" data-cupom>
+                <legend class="text-sm font-semibold">Cupom de desconto</legend>
+                <div class="flex gap-2">
+                    <label class="sr-only" for="codigoCupom">Código do cupom</label>
+                    <input type="text" id="codigoCupom" name="codigoCupom" maxlength="40" placeholder="Código do cupom"
+                           class="border rounded px-2 py-1 uppercase" autocapitalize="characters" spellcheck="false">
+                    <button type="button" class="px-3 py-1 bg-gray-800 text-white rounded" data-cupom-aplicar>Aplicar</button>
+                </div>
+                <p class="text-sm text-gray-700" data-cupom-mensagem role="status" hidden></p>
+                <dl class="text-sm max-w-xs" data-cupom-resumo hidden>
+                    <div class="flex justify-between"><dt>Itens</dt><dd data-cupom-subtotal></dd></div>
+                    <div class="flex justify-between"><dt>Frete</dt><dd data-cupom-frete></dd></div>
+                    <div class="flex justify-between text-green-700"><dt>Desconto</dt><dd data-cupom-desconto></dd></div>
+                    <div class="flex justify-between font-bold"><dt>Total</dt><dd data-cupom-total></dd></div>
+                </dl>
+            </fieldset>
+
             <button type="submit" class="px-5 py-2 bg-green-600 text-white font-bold rounded-xl hover:bg-green-700">Confirmar pedido</button>
         </form>
     </section>

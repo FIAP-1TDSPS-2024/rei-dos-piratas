@@ -123,6 +123,19 @@ public class ContaClienteMvcController {
     }
 
     /**
+     * Prévia do cupom no checkout (JSON): frete, desconto e total com os itens do carrinho, sem criar o pedido nem
+     * reservar o cupom. Erros (cupom que não se aplica, frete inexistente) pelo GlobalExceptionHandler.
+     */
+    @GetMapping(value = "/checkout/simulacao", produces = org.springframework.http.MediaType.APPLICATION_JSON_VALUE)
+    @org.springframework.web.bind.annotation.ResponseBody
+    public br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.SimulacaoPedidoOutDto simular(
+            @RequestParam Long enderecoId, @RequestParam Long freteServiceId,
+            @RequestParam TipoPagamentoEnum tipoPagamento, @RequestParam String codigoCupom) {
+        return this.pedidos.simularPedido(new PedidoInDto(freteServiceId, enderecoId,
+                itensDoCarrinho(this.carrinho.visualizarCarrinho()), tipoPagamento, null, codigoCupom));
+    }
+
+    /**
      * Cria o pedido pelos itens do carrinho e o esvazia. Usa a rota direta de pedido (aceita cartão),
      * não a finalização do carrinho, que ainda não recebe dados de cartão.
      */
@@ -136,6 +149,7 @@ public class ContaClienteMvcController {
                             @RequestParam(required = false) String anoValidade,
                             @RequestParam(required = false) String cvv,
                             @RequestParam(defaultValue = "1") Integer parcelas,
+                            @RequestParam(required = false) String codigoCupom,
                             HttpServletRequest request, RedirectAttributes redirect) {
         CartaoPedidoInDto cartao = null;
         if (tipoPagamento == TipoPagamentoEnum.CREDIT_CARD) {
@@ -144,7 +158,7 @@ public class ContaClienteMvcController {
                     : new CartaoPedidoInDto(null, titular, numero, mesValidade, anoValidade, cvv, parcelas);
         }
         PedidoInDto pedido = new PedidoInDto(freteServiceId, enderecoId,
-                itensDoCarrinho(this.carrinho.visualizarCarrinho()), tipoPagamento, cartao);
+                itensDoCarrinho(this.carrinho.visualizarCarrinho()), tipoPagamento, cartao, codigoCupom);
 
         try {
             PedidoOutDto criado = this.pedidos.fazerPedido(pedido, IpDoComprador.de(request));

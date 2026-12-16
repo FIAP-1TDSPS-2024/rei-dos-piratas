@@ -116,6 +116,19 @@ public class PedidoRestController {
         return ResponseEntity.ok(this.controller.listarEstornos(id));
     }
 
+    @Operation(summary = "Simular pedido",
+            description = "Calcula frete, desconto do cupom (codigo_cupom, opcional) e total como na criação do pedido, "
+                    + "sem criar o pedido, sem baixar estoque e sem reservar o cupom")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Valores calculados"),
+            @ApiResponse(responseCode = "400", description = "Dados inválidos, serviço de frete inexistente ou cupom que não se aplica")
+    })
+    @PostMapping("/simulacao")
+    public ResponseEntity<br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.SimulacaoPedidoOutDto> simularPedido(
+            @Valid @RequestBody PedidoInDto pedido) {
+        return ResponseEntity.ok(this.controller.simularPedido(pedido));
+    }
+
     @Operation(summary = "Fazer pedido", description = "Finaliza itens e cria um novo pedido")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Pedido criado"),

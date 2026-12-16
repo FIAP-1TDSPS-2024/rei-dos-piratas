@@ -1,5 +1,6 @@
 package br.com.fiap.rei_dos_piratas.infrastructure.repository.Impl;
 
+import br.com.fiap.rei_dos_piratas.domain.entity.Page;
 import br.com.fiap.rei_dos_piratas.domain.entity.cupom.Cupom;
 import br.com.fiap.rei_dos_piratas.domain.entity.cupom.GrupoRegraCupom;
 import br.com.fiap.rei_dos_piratas.domain.entity.cupom.RegraCupom;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
@@ -122,6 +124,18 @@ public class CupomRepositoryImpl implements CupomRepository {
             throw new NoSuchElementException("Cupom ID=" + id + " nao encontrado");
         }
         return JpaCupomMapper.toEntity(entity);
+    }
+
+    @Override
+    public Page<Cupom> listar(int pageNumber, int pageSize) {
+        long total = em.createQuery("SELECT COUNT(c) FROM JpaCupomEntity c", Long.class).getSingleResult();
+        List<Cupom> itens = em.createQuery("SELECT c FROM JpaCupomEntity c ORDER BY c.criadoEm DESC, c.id DESC",
+                        JpaCupomEntity.class)
+                .setFirstResult(pageNumber * pageSize)
+                .setMaxResults(pageSize)
+                .getResultStream().map(JpaCupomMapper::toEntity).toList();
+        int paginas = (int) ((total + pageSize - 1) / pageSize);
+        return new Page<>(paginas, pageNumber, itens);
     }
 
     @Override

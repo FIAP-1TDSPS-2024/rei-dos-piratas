@@ -15,6 +15,9 @@ public interface PedidoRepository {
     Page<Pedido> listAllByClient(int pageNumber, int pageSize, Long clienteId);
     Page<Pedido> listAllByStatus(int pageNumber, int pageSize, StatusEnum status);
     Pedido findById(Long id);
+
+    /** Pedidos do cliente que não foram cancelados (para as regras de cupom, ex.: primeiro pedido). */
+    long contarPedidosNaoCancelados(Long clienteId);
     Pedido create(Pedido pedido);
     Pedido update(Pedido pedido);
     Optional<Pedido> findByPedidoFrete(UUID uuid);

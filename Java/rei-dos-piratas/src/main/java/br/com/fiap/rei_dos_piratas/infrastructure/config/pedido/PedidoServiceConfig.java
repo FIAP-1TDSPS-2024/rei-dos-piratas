@@ -1,5 +1,10 @@
 package br.com.fiap.rei_dos_piratas.infrastructure.config.pedido;
 
+import br.com.fiap.rei_dos_piratas.application.service.CupomPedidoService;
+import br.com.fiap.rei_dos_piratas.application.service.impl.CupomPedidoServiceImpl;
+import br.com.fiap.rei_dos_piratas.domain.repository.CupomRepository;
+import br.com.fiap.rei_dos_piratas.domain.repository.UsoCupomRepository;
+import java.time.Clock;
 import br.com.fiap.rei_dos_piratas.application.service.CartaoService;
 import br.com.fiap.rei_dos_piratas.application.service.ClienteService;
 import br.com.fiap.rei_dos_piratas.application.service.EmissaoNotaFiscalService;
@@ -27,6 +32,12 @@ import org.springframework.context.annotation.Configuration;
 public class PedidoServiceConfig {
 
     @Bean
+    public CupomPedidoService cupomPedidoService(CupomRepository cupomRepository, UsoCupomRepository usoCupomRepository,
+                                                 PedidoRepository pedidoRepository) {
+        return new CupomPedidoServiceImpl(cupomRepository, usoCupomRepository, pedidoRepository, Clock.systemUTC());
+    }
+
+    @Bean
     public PedidoService pedidoService(PedidoRepository repository,
                                        ProdutoRepository produtoRepository,
                                        EnderecoService enderecoService,
@@ -44,10 +55,11 @@ public class PedidoServiceConfig {
                                        EmissaoNotaFiscalService emissaoNotaFiscalService,
                                        NotaFiscalService notaFiscalService,
                                        EmailService emailService,
+                                       CupomPedidoService cupomPedidoService,
                                        @Value("${app.email.url-loja}") String urlLoja) {
         return new PedidoServiceImpl(repository, produtoRepository, enderecoService, dadosEmpresaRepository, freteService, gatewayFrete, clienteService, gatewayPagamento, usuarioAtual,
                 cartaoService, regraParcelamento, regraBoleto, executorTransacional, estornoPagamentoService,
-                emissaoNotaFiscalService, notaFiscalService, emailService, urlLoja);
+                emissaoNotaFiscalService, notaFiscalService, emailService, cupomPedidoService, urlLoja);
     }
 
 }

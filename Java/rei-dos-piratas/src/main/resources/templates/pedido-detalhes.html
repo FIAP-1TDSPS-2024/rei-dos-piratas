@@ -79,6 +79,12 @@
                             <td class="px-6 py-3 text-right font-semibold text-gray-800"
                                 th:text="${pedido.valorFrete != null ? 'R$ ' + #numbers.formatDecimal(pedido.valorFrete, 1, 'POINT', 2, 'COMMA') : '-'}"></td>
                         </tr>
+                        <tr th:if="${pedido.codigoCupom != null}">
+                            <td colspan="3" class="px-6 py-3 text-right text-sm font-semibold text-green-700"
+                                th:text="|Desconto (cupom ${pedido.codigoCupom})|">Desconto (cupom)</td>
+                            <td class="px-6 py-3 text-right font-semibold text-green-700"
+                                th:text="${'- R$ ' + #numbers.formatDecimal(pedido.descontoTotal(), 1, 'POINT', 2, 'COMMA')}"></td>
+                        </tr>
                         <tr>
                             <td colspan="3" class="px-6 py-3 text-right text-sm font-black text-gray-800">Total</td>
                             <td class="px-6 py-3 text-right font-black text-lg text-gray-900"

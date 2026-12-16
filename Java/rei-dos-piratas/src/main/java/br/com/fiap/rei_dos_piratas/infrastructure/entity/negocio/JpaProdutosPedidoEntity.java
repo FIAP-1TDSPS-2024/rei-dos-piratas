@@ -31,4 +31,12 @@ public class JpaProdutosPedidoEntity {
     private int quantidade;
     @Column(name = "preco_unitario", nullable = false, precision = 12, scale = 2)
     private java.math.BigDecimal precoUnitario;
+
+    @Column(name = "valor_desconto", nullable = false, precision = 12, scale = 2)
+    private java.math.BigDecimal valorDesconto = java.math.BigDecimal.ZERO;
+
+    public JpaProdutosPedidoEntity(Long id, JpaProdutoEntity produto, JpaPedidoEntity pedido, int quantidade,
+                                   java.math.BigDecimal precoUnitario) {
+        this(id, produto, pedido, quantidade, precoUnitario, java.math.BigDecimal.ZERO);
+    }
 }

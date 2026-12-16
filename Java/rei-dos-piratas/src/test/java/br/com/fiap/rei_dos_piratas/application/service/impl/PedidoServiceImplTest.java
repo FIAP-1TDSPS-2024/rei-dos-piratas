@@ -11,6 +11,7 @@ import br.com.fiap.rei_dos_piratas.domain.entity.*;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.EstoqueInsuficienteException;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.ResourceNotFoundException;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.WrongStatusException;
+import br.com.fiap.rei_dos_piratas.domain.exceptions.ApiExternaException;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.PagamentoRecusadoException;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException;
 import br.com.fiap.rei_dos_piratas.domain.repository.DadosEmpresaRepository;
@@ -60,6 +61,7 @@ class PedidoServiceImplTest {
     private br.com.fiap.rei_dos_piratas.application.service.EmissaoNotaFiscalService emissaoNotaFiscalService;
     private br.com.fiap.rei_dos_piratas.application.service.NotaFiscalService notaFiscalService;
     private br.com.fiap.rei_dos_piratas.application.service.EmailService emailService;
+    private br.com.fiap.rei_dos_piratas.application.service.CupomPedidoService cupomPedidoService;
 
     /** Executa na hora e registra se o trecho está dentro de uma transação. */
     static class ExecutorTransacionalFalso implements ExecutorTransacional {
@@ -101,6 +103,7 @@ class PedidoServiceImplTest {
         this.emissaoNotaFiscalService = mock(br.com.fiap.rei_dos_piratas.application.service.EmissaoNotaFiscalService.class);
         this.notaFiscalService = mock(br.com.fiap.rei_dos_piratas.application.service.NotaFiscalService.class);
         this.emailService = mock(br.com.fiap.rei_dos_piratas.application.service.EmailService.class);
+        this.cupomPedidoService = mock(br.com.fiap.rei_dos_piratas.application.service.CupomPedidoService.class);
         this.pedidoService = servicoComBoletoVencendoEm(3);
     }
 
@@ -108,7 +111,7 @@ class PedidoServiceImplTest {
         RegraParcelamento regraParcelamento = new RegraParcelamento(new BigDecimal("100.00"), 3);
         return new PedidoServiceImpl(pedidoRepository, produtoRepository, enderecoService, dadosEmpresaRepository, freteService, gatewayFrete, clienteService, gatewayPagamento, usuarioAtual,
                 cartaoService, regraParcelamento, new RegraBoleto(diasVencimento), executor, estornoPagamentoService,
-                emissaoNotaFiscalService, notaFiscalService, emailService, URL_LOJA);
+                emissaoNotaFiscalService, notaFiscalService, emailService, cupomPedidoService, URL_LOJA);
     }
 
     /** Cobrança de boleto criada: id, valor líquido e URL do PDF. */
@@ -2224,6 +2227,33 @@ class PedidoServiceImplTest {
                 .containsEntry("itens", List.of(new ItemEmail("Produto Teste", 2, item.getPrecoUnitario())));
     }
 
+    @Test
+    void processarEventoCobranca_ConfirmacaoDoPedidoComCupomMostraODesconto() {
+        Pedido pedido = pedidoDeCartaoAguardandoPagamento(1L, 10, 2);
+        pedido.setValorFrete(new BigDecimal("20.00"));
+        pedido.aplicarCupom(7L, "NATAL", new br.com.fiap.rei_dos_piratas.domain.entity.cupom.AplicacaoCupom(
+                List.of(new BigDecimal("10.00")), new BigDecimal("5.00")));
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+        prepararCriacaoDeFrete();
+
+        pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.CONFIRMADA, 1L));
+
+        assertThat(emailEnviado().variaveis())
+                .containsEntry("codigoCupom", "NATAL")
+                .hasEntrySatisfying("valorDesconto", v -> assertThat((BigDecimal) v).isEqualByComparingTo("15.00"));
+    }
+
+    @Test
+    void processarEventoCobranca_ConfirmacaoDoPedidoSemCupomNaoTemDesconto() {
+        Pedido pedido = pedidoDeCartaoAguardandoPagamento(1L, 10, 2);
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+        prepararCriacaoDeFrete();
+
+        pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.CONFIRMADA, 1L));
+
+        assertThat(emailEnviado().variaveis()).doesNotContainKeys("codigoCupom", "valorDesconto");
+    }
+
     @ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({"PIX, PIX", "BOLETO, Boleto", "CREDIT_CARD, Cartão de crédito"})
     void processarEventoCobranca_ConfirmacaoDoPedidoInformaAFormaDePagamento(TipoPagamentoEnum tipo, String forma) {
@@ -2505,5 +2535,216 @@ class PedidoServiceImplTest {
                 .isInstanceOf(br.com.fiap.rei_dos_piratas.domain.exceptions.ApiExternaException.class);
 
         verify(emailService, never()).enviar(any());
+    }
+
+    // ---- Cupom no pedido ----
+
+    /** O CupomPedidoService (mock) aplica o desconto informado no único item. */
+    private void cupomAplicaDesconto(String descontoItem) {
+        doAnswer(inv -> {
+            Pedido p = inv.getArgument(0);
+            p.aplicarCupom(7L, "NATAL", new br.com.fiap.rei_dos_piratas.domain.entity.cupom.AplicacaoCupom(
+                    List.of(new BigDecimal(descontoItem)), BigDecimal.ZERO));
+            return null;
+        }).when(cupomPedidoService).aplicar(any());
+    }
+
+    @Test
+    void fazerPedido_ComCupomCobraOTotalLiquidoEReservaOUsoNaTransacao() {
+        Pedido pedido = novoPedido(produtoComEstoque(10), TipoPagamentoEnum.PIX);
+        pedido.setCodigoCupom("NATAL");
+        prepararCriacaoDoPedido(pedido);
+        cupomAplicaDesconto("20.00");
+        List<Boolean> reservouEmTransacao = new ArrayList<>();
+        doAnswer(inv -> {
+            reservouEmTransacao.add(executor.dentroDeTransacao);
+            assertThat(((Pedido) inv.getArgument(0)).getId()).isEqualTo(10L);
+            return null;
+        }).when(cupomPedidoService).registrarUso(any());
+
+        Pedido resultado = pedidoService.fazerPedido(pedido, null);
+
+        ArgumentCaptor<SolicitacaoCobranca> captor = ArgumentCaptor.forClass(SolicitacaoCobranca.class);
+        verify(gatewayPagamento).criarCobranca(captor.capture());
+        assertThat(captor.getValue().valor()).isEqualByComparingTo("201.19");
+        assertThat(resultado.getValorTotal()).isEqualByComparingTo("201.19");
+        assertThat(resultado.getPagamento().getValor()).isEqualByComparingTo("201.19");
+        assertThat(resultado.getDescontoItens()).isEqualByComparingTo("20.00");
+        assertThat(reservouEmTransacao).containsExactly(true);
+        org.mockito.InOrder ordem = inOrder(cupomPedidoService, pedidoRepository, gatewayPagamento);
+        ordem.verify(cupomPedidoService).aplicar(pedido);
+        ordem.verify(pedidoRepository).create(any());
+        ordem.verify(cupomPedidoService).registrarUso(any());
+        ordem.verify(gatewayPagamento).criarCobranca(any());
+    }
+
+    @Test
+    void fazerPedido_CupomRecusadoNaoGravaNaoBaixaEstoqueNemCobra() {
+        Produto produto = produtoComEstoque(10);
+        Pedido pedido = novoPedido(produto, TipoPagamentoEnum.PIX);
+        pedido.setCodigoCupom("VENCIDO");
+        prepararCriacaoDoPedido(pedido);
+        doThrow(new RegraDeNegocioException("O cupom expirou.")).when(cupomPedidoService).aplicar(any());
+
+        assertThatThrownBy(() -> pedidoService.fazerPedido(pedido, null))
+                .isInstanceOf(RegraDeNegocioException.class).hasMessage("O cupom expirou.");
+
+        verify(pedidoRepository, never()).create(any());
+        verify(gatewayPagamento, never()).criarCobranca(any());
+        assertThat(produto.getEstoque()).isEqualTo(10);
+    }
+
+    @Test
+    void fazerPedido_ParcelamentoUsaOTotalComDesconto() {
+        Pedido pedido = novoPedido(produtoComEstoque(10), TipoPagamentoEnum.CREDIT_CARD);
+        pedido.setCodigoCupom("NATAL");
+        prepararCriacaoDoPedido(pedido);
+        cupomAplicaDesconto("150.00"); // total 71,19: abaixo do mínimo de 100,00 para parcelar
+
+        assertThatThrownBy(() -> pedidoService.fazerPedido(pedido, new PagamentoCartao(null, cartaoNovo, 2, "200.1.2.3")))
+                .isInstanceOf(RegraDeNegocioException.class);
+        verify(pedidoRepository, never()).create(any());
+    }
+
+    @Test
+    void fazerPedido_CartaoComCupomReservaNaPrimeiraTransacao() {
+        Pedido pedido = novoPedido(produtoComEstoque(10), TipoPagamentoEnum.CREDIT_CARD);
+        pedido.setCodigoCupom("NATAL");
+        prepararCriacaoDoPedido(pedido);
+        prepararCartaoTokenizado();
+        cupomAplicaDesconto("20.00");
+        when(gatewayPagamento.criarCobranca(any())).thenReturn(cobrancaAprovada("pay_c", new BigDecimal("190.00")));
+        List<Boolean> reservouEmTransacao = new ArrayList<>();
+        doAnswer(inv -> {
+            reservouEmTransacao.add(executor.dentroDeTransacao);
+            return null;
+        }).when(cupomPedidoService).registrarUso(any());
+
+        pedidoService.fazerPedido(pedido, new PagamentoCartao(null, cartaoNovo, 1, "200.1.2.3"));
+
+        assertThat(reservouEmTransacao).containsExactly(true);
+        ArgumentCaptor<SolicitacaoCobranca> captor = ArgumentCaptor.forClass(SolicitacaoCobranca.class);
+        verify(gatewayPagamento).criarCobranca(captor.capture());
+        assertThat(captor.getValue().valor()).isEqualByComparingTo("201.19");
+    }
+
+    @Test
+    void simularPedido_CalculaFreteDescontoETotalSemGravarNemReservar() {
+        Produto produto = produtoComEstoque(10);
+        Pedido pedido = novoPedido(produto, TipoPagamentoEnum.PIX);
+        pedido.setCodigoCupom("NATAL");
+        prepararCriacaoDoPedido(pedido);
+        cupomAplicaDesconto("20.00");
+
+        Pedido simulado = pedidoService.simularPedido(pedido);
+
+        assertThat(simulado.getValorFrete()).isEqualByComparingTo("21.19");
+        assertThat(simulado.getDescontoItens()).isEqualByComparingTo("20.00");
+        assertThat(simulado.getValorTotal()).isEqualByComparingTo("201.19");
+        assertThat(produto.getEstoque()).isEqualTo(10);
+        verify(pedidoRepository, never()).create(any());
+        verify(cupomPedidoService, never()).registrarUso(any());
+        verifyNoInteractions(gatewayPagamento);
+        verify(clienteService, never()).obterOuCriarClienteCobranca(any(), any());
+    }
+
+    @Test
+    void simularPedido_ServicoDeFreteInexistenteERecusado() {
+        Pedido pedido = new Pedido(criarCliente(), criarEndereco(criarCliente()),
+                new ArrayList<>(List.of(new ItemProdutoPedido(produtoComEstoque(10), 2))), 99L, TipoPagamentoEnum.PIX);
+        prepararCriacaoDoPedido(pedido);
+
+        assertThatThrownBy(() -> pedidoService.simularPedido(pedido))
+                .isInstanceOf(br.com.fiap.rei_dos_piratas.domain.exceptions.ResourceNotFoundException.class);
+        verify(cupomPedidoService, never()).aplicar(any());
+    }
+
+    @Test
+    void fazerPedido_SemCupomNaoMudaNada() {
+        Pedido pedido = novoPedido(produtoComEstoque(10), TipoPagamentoEnum.PIX);
+        prepararCriacaoDoPedido(pedido);
+
+        Pedido resultado = pedidoService.fazerPedido(pedido, null);
+
+        assertThat(resultado.getValorTotal()).isEqualByComparingTo("221.19");
+        verify(cupomPedidoService).aplicar(pedido);
+    }
+
+    @Test
+    void cancelarPedido_PendenteLiberaOUsoDoCupomNaTransacao() {
+        pedidoParaCancelar(StatusEnum.AGUARDANDO_PAGAMENTO, StatusPagamentoEnum.PENDENTE, "pay_p");
+        List<Boolean> liberouEmTransacao = new ArrayList<>();
+        doAnswer(inv -> {
+            liberouEmTransacao.add(executor.dentroDeTransacao);
+            return null;
+        }).when(cupomPedidoService).liberarUso(1L);
+
+        pedidoService.cancelarPedido(1L);
+
+        assertThat(liberouEmTransacao).containsExactly(true);
+    }
+
+    @Test
+    void cancelarPedido_PagoLiberaOUsoJuntoComOEstorno() {
+        Pedido pedido = pedidoParaCancelar(StatusEnum.PREPARANDO_ENVIO, StatusPagamentoEnum.CONFIRMADO, "pay_p");
+        when(estornoPagamentoService.estornar(eq(1L), any(), anyString())).thenAnswer(inv -> {
+            java.util.function.Function<Pedido, ?> registrar = inv.getArgument(1);
+            registrar.apply(pedido);
+            return pedido;
+        });
+
+        pedidoService.cancelarPedido(1L);
+
+        verify(cupomPedidoService).liberarUso(1L);
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = TipoPagamentoEnum.class, names = {"BOLETO", "PIX"})
+    void processarEventoCobranca_VencidaLiberaOUsoDoCupom(TipoPagamentoEnum tipo) {
+        Pedido pedido = pedidoAguardandoPagamento(tipo, 8);
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+        when(pedidoRepository.update(any(Pedido.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.VENCIDA, 1L));
+
+        verify(cupomPedidoService).liberarUso(1L);
+    }
+
+    @Test
+    void processarEventoCobranca_RecusaLiberaOUsoUmaVezSo() {
+        Pedido pedido = pedidoDeCartaoAguardandoPagamento(1L, 10, 2);
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+        when(pedidoRepository.update(any(Pedido.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.RECUSADA, 1L));
+        pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.RECUSADA, 1L));
+
+        verify(cupomPedidoService, times(1)).liberarUso(1L);
+    }
+
+    @Test
+    void fazerPedido_CartaoRecusadoLiberaOUsoDoCupom() {
+        Pedido pedido = novoPedido(produtoComEstoque(10), TipoPagamentoEnum.CREDIT_CARD);
+        prepararCriacaoDoPedido(pedido);
+        prepararCartaoTokenizado();
+        when(gatewayPagamento.criarCobranca(any())).thenThrow(new PagamentoRecusadoException("Transação não autorizada"));
+
+        assertThatThrownBy(() -> pedidoService.fazerPedido(pedido, new PagamentoCartao(null, cartaoNovo, 1, "200.1.2.3")))
+                .isInstanceOf(PagamentoRecusadoException.class);
+
+        verify(cupomPedidoService).liberarUso(10L);
+    }
+
+    @Test
+    void fazerPedido_FalhaNaCobrancaDoCartaoLiberaOUsoDoCupom() {
+        Pedido pedido = novoPedido(produtoComEstoque(10), TipoPagamentoEnum.CREDIT_CARD);
+        prepararCriacaoDoPedido(pedido);
+        prepararCartaoTokenizado();
+        when(gatewayPagamento.criarCobranca(any())).thenThrow(new ApiExternaException("erro"));
+
+        assertThatThrownBy(() -> pedidoService.fazerPedido(pedido, new PagamentoCartao(null, cartaoNovo, 1, "200.1.2.3")))
+                .isInstanceOf(ApiExternaException.class);
+
+        verify(cupomPedidoService).liberarUso(10L);
     }
 }

@@ -2,7 +2,8 @@
 <!--/*
     CONFIRMACAO_PEDIDO - pagamento confirmado, pedido em preparação.
     Variáveis: nome (preenchida pelo servico), numeroPedido, itens (List<ItemEmail>), valorFrete,
-               valorTotal, formaPagamento (texto, ex.: "PIX"), linkPedido.
+               valorTotal (já com o desconto), formaPagamento (texto, ex.: "PIX"), linkPedido;
+               opcionais (só com cupom): codigoCupom, valorDesconto (itens + frete; itens e frete aparecem cheios).
 */-->
 <html lang="pt-BR" xmlns:th="http://www.thymeleaf.org"
       th:replace="~{email/layout :: email(titulo='Pedido confirmado', previa=|Recebemos o pagamento do pedido nº ${numeroPedido}.|, conteudo=~{::conteudo}, linkDescadastro=null)}">
@@ -18,6 +19,10 @@
         <tr>
             <td style="padding:4px 0;color:#6b7280;">Frete</td>
             <td align="right" style="padding:4px 0;white-space:nowrap;"><span th:replace="~{email/layout :: reais(${valorFrete})}">R$ 0,00</span></td>
+        </tr>
+        <tr th:if="${valorDesconto != null}">
+            <td style="padding:4px 0;color:#15803d;" th:text="|Desconto (cupom ${codigoCupom})|">Desconto (cupom)</td>
+            <td align="right" style="padding:4px 0;color:#15803d;white-space:nowrap;">- <span th:replace="~{email/layout :: reais(${valorDesconto})}">R$ 0,00</span></td>
         </tr>
         <tr>
             <td style="padding:8px 0;font-size:16px;font-weight:bold;color:#111827;">Total</td>

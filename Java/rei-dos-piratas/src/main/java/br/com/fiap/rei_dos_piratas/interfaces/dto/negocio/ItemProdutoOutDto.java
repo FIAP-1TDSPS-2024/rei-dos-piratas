@@ -11,8 +11,14 @@ public record ItemProdutoOutDto(
         @Min(value = 1, message = "A quantidade deve ser pelo menos 1")
         int quantidade, BigDecimal precoUnitario,
         // Id do item do pedido (usado para pedir devolução); nulo em itens do carrinho
-        Long itemPedidoId
+        Long itemPedidoId,
+        // Desconto do cupom no item (total do item, não por unidade); zero sem cupom
+        BigDecimal valorDesconto
 ) {
+    public ItemProdutoOutDto(ProdutoOutDto produto, int quantidade, BigDecimal precoUnitario, Long itemPedidoId) {
+        this(produto, quantidade, precoUnitario, itemPedidoId, BigDecimal.ZERO);
+    }
+
     public ItemProdutoOutDto(ProdutoOutDto produto, int quantidade, BigDecimal precoUnitario) {
         this(produto, quantidade, precoUnitario, null);
     }

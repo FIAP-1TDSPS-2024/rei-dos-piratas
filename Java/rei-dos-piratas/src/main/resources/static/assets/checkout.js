@@ -1,5 +1,5 @@
 // Checkout da área do cliente: endereço pelo CEP (campos oficiais bloqueados), bloco de cartão só com
-// pagamento por cartão e imagem da bandeira. Não lê nem guarda dados do cartão além do necessário para
+// pagamento por cartão, imagem da bandeira e prévia do cupom de desconto. Não lê nem guarda dados do cartão além do necessário para
 // mostrar a bandeira (nada vai para console, storage ou rede).
 (() => {
     const CAMPOS_DO_CEP = ['logradouro', 'bairro', 'cidade', 'estadoNome', 'estadoSigla'];
@@ -113,11 +113,86 @@
         atualizarBandeira();
     }
 
-    window.checkout = { bandeiraDoNumero, imagemDaBandeira, ligarCep, ligarPagamento };
+    function reais(valor) {
+        const [inteiro, centavos] = Math.abs(Number(valor) || 0).toFixed(2).split('.');
+        return `R$ ${inteiro.replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${centavos}`;
+    }
+
+    // Prévia do cupom: a loja calcula frete, desconto e total como no pedido, sem reservar nada.
+    // O código segue no formulário; o pedido valida o cupom de novo ao confirmar.
+    function ligarCupom(form, buscar = buscarPadrao) {
+        const codigo = form.elements.namedItem('codigoCupom');
+        const aplicar = form.querySelector('[data-cupom-aplicar]');
+        const mensagem = form.querySelector('[data-cupom-mensagem]');
+        const resumo = form.querySelector('[data-cupom-resumo]');
+        const parte = nome => form.querySelector(`[data-cupom-${nome}]`);
+        const escolhido = nome => {
+            const radio = form.querySelector(`input[name="${nome}"]:checked`);
+            return radio ? radio.value : '';
+        };
+        let ultimaConsulta = 0;
+        if (!codigo || !aplicar) return;
+
+        const avisar = texto => {
+            if (!mensagem) return;
+            mensagem.textContent = texto || '';
+            mensagem.hidden = !texto;
+        };
+        const esconderResumo = () => { if (resumo) resumo.hidden = true; };
+        const desatualizar = () => {
+            ultimaConsulta++;
+            if (resumo && !resumo.hidden) {
+                esconderResumo();
+                avisar('Clique em Aplicar para recalcular o desconto.');
+            }
+        };
+
+        aplicar.addEventListener('click', async () => {
+            const informado = codigo.value.trim();
+            const consulta = ++ultimaConsulta;
+            esconderResumo();
+            if (!informado) {
+                avisar('Informe o código do cupom.');
+                return;
+            }
+            const enderecoId = form.elements.namedItem('enderecoId');
+            const parametros = [['enderecoId', enderecoId ? enderecoId.value : ''],
+                ['freteServiceId', escolhido('freteServiceId')], ['tipoPagamento', escolhido('tipoPagamento')],
+                ['codigoCupom', informado]]
+                .map(([nome, valor]) => `${nome}=${encodeURIComponent(valor)}`).join('&');
+            avisar('Calculando o desconto...');
+            try {
+                const resposta = await buscar(`/web/conta/checkout/simulacao?${parametros}`);
+                const corpo = await resposta.json().catch(() => null);
+                if (consulta !== ultimaConsulta) return;
+                if (!resposta.ok || !corpo) {
+                    avisar((corpo && corpo.message) || 'Não foi possível aplicar o cupom.');
+                    return;
+                }
+                parte('subtotal').textContent = reais(corpo.subtotal);
+                parte('frete').textContent = reais(corpo.valor_frete);
+                parte('desconto').textContent = `- ${reais(Number(corpo.desconto_itens || 0) + Number(corpo.desconto_frete || 0))}`;
+                parte('total').textContent = reais(corpo.valor_total);
+                if (resumo) resumo.hidden = false;
+                avisar(`Cupom ${corpo.codigo_cupom} aplicado.`);
+            } catch (e) {
+                if (consulta !== ultimaConsulta) return;
+                avisar('Não foi possível consultar o cupom agora. Tente novamente em instantes.');
+            }
+        });
+        // Frete, pagamento ou código mudaram: os valores mostrados deixam de valer
+        form.addEventListener('change', desatualizar);
+        codigo.addEventListener('input', desatualizar);
+    }
+
+    window.checkout = { bandeiraDoNumero, imagemDaBandeira, ligarCep, ligarPagamento, ligarCupom, reais };
 
     const iniciar = () => {
         document.querySelectorAll('form[data-cep-form]').forEach(form => ligarCep(form));
-        document.querySelectorAll('form[data-pagamento-form]').forEach(form => ligarPagamento(form));
+        document.querySelectorAll('form[data-pagamento-form]').forEach(form => {
+            ligarPagamento(form);
+            ligarCupom(form);
+        });
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar);
     else iniciar();

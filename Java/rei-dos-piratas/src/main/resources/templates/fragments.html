@@ -104,6 +104,17 @@
                     <span>Fiscal</span>
                 </a>
 
+                <!-- Funcionario: Cupons -->
+                <a sec:authorize="hasRole('CUPOM_WRITE')"
+                   th:href="@{/web/cupons}"
+                   class="flex flex-col items-center text-gray-900 hover:text-gray-700 transition text-xs font-medium">
+                    <svg class="w-6 h-6 mb-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                              d="M7 7h.01M7 3h5a1.99 1.99 0 011.41.59l7 7a2 2 0 010 2.82l-7 7a2 2 0 01-2.82 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z"/>
+                    </svg>
+                    <span>Cupons</span>
+                </a>
+
                 <!-- Funcionario: Cadastrar -->
                 <a sec:authorize="hasRole('PRODUTO_WRITE')"
                    th:href="@{/web/produtos/novo}"

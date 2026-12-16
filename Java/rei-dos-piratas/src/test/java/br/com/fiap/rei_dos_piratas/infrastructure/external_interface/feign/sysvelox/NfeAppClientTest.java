@@ -47,7 +47,7 @@ class NfeAppClientTest {
                 "3550308", "São Paulo", "SP", "01001000");
         var destinatario = new NfeRequestDestinatarioDto("52998224725", "João Silva", endereco);
         var item = new NfeRequestItemDto("One Piece Vol. 1", "49030000", "5102", "UN", "102", "07", "07",
-                0, null, 2, 3990L);
+                0, null, 2, 3990L, null);
         return new NfeRequestDto("123e4567-e89b-12d3-a456-426614174000", List.of(item), destinatario,
                 SysVeloxNfePaymentEnum.pix, null, 1500L, null, null, 0,
                 new NfeRequestVolumesDto(1, "CAIXA", new BigDecimal("0.400"), new BigDecimal("0.500")),

@@ -18,5 +18,6 @@ public record NfeRequestItemDto(
     Integer origemMercadoria,
     String cest,
     Integer quantity,
-    Long unitPriceCents
+    Long unitPriceCents,
+    Long discountCents
 ) {}

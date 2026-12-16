@@ -112,17 +112,18 @@ public class Devolucao {
     }
 
     /**
-     * Valor a devolver ao cliente: os itens devolvidos pelo preço pago. Na devolução por arrependimento do pedido
-     * inteiro, também o frete de ida. O frete de volta é da loja e nunca é cobrado do cliente.
+     * Valor a devolver ao cliente: os itens devolvidos pelo valor pago (preço menos o desconto de cupom, proporcional
+     * às unidades devolvidas e arredondado para baixo). Na devolução por arrependimento do pedido inteiro, também o
+     * frete de ida efetivamente pago. O frete de volta é da loja e nunca é cobrado do cliente.
      */
     public BigDecimal valorAReembolsar() {
         BigDecimal itens = this.itens.stream()
-                .map(item -> item.getPrecoUnitario().multiply(BigDecimal.valueOf(item.getQuantidade())))
+                .map(item -> item.getItemPedido().valorPagoPor(item.getQuantidade()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         boolean arrependimento = this.motivo != null && Boolean.TRUE.equals(this.motivo.getArrependimento());
         if (arrependimento && this.devolvePedidoInteiro() && this.pedido.getValorFrete() != null) {
-            return itens.add(this.pedido.getValorFrete());
+            return itens.add(this.pedido.freteCobrado());
         }
         return itens;
     }

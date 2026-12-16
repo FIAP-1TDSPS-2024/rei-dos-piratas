@@ -125,6 +125,39 @@ class SolicitacaoNotaFiscalTest {
     }
 
     @Test
+    void itemSemCupomVaiSemDesconto() {
+        SolicitacaoNotaFiscal solicitacao = venda(pedido("SP", perfilLivro()));
+
+        assertThat(solicitacao.itens().getFirst().desconto()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void descontoDoCupomNosItensVaiEmCadaItem() {
+        Pedido pedido = pedido("SP", perfilLivro());
+        pedido.aplicarCupom(3L, "NATAL", new br.com.fiap.rei_dos_piratas.domain.entity.cupom.AplicacaoCupom(
+                List.of(new BigDecimal("7.98")), BigDecimal.ZERO));
+
+        SolicitacaoNotaFiscal solicitacao = venda(pedido);
+
+        assertThat(solicitacao.itens().getFirst().precoUnitario()).isEqualByComparingTo("39.90");
+        assertThat(solicitacao.itens().getFirst().desconto()).isEqualByComparingTo("7.98");
+        assertThat(solicitacao.valorFrete()).isEqualByComparingTo("15.50");
+    }
+
+    @Test
+    void descontoDoCupomNoFreteVaiComoFreteLiquido() {
+        // Provisório (D-07 em decisoes-do-contador.md): frete líquido em vez de desconto no frete
+        Pedido pedido = pedido("SP", perfilLivro());
+        pedido.aplicarCupom(3L, "FRETE", new br.com.fiap.rei_dos_piratas.domain.entity.cupom.AplicacaoCupom(
+                List.of(BigDecimal.ZERO), new BigDecimal("5.50")));
+
+        SolicitacaoNotaFiscal solicitacao = venda(pedido);
+
+        assertThat(solicitacao.valorFrete()).isEqualByComparingTo("10.00");
+        assertThat(solicitacao.itens().getFirst().desconto()).isEqualByComparingTo("0");
+    }
+
+    @Test
     void produtoSemPerfilFiscalImpedeAEmissao() {
         Pedido pedido = pedido("SP", null);
 

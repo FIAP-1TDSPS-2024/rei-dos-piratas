@@ -259,3 +259,102 @@ test('nome da bandeira salva do Asaas vira a imagem correspondente', () => {
     assert.equal(imagemDaBandeira('DISCOVER'), '/assets/bandeiras/desconhecida.svg');
     assert.equal(imagemDaBandeira(null), '/assets/bandeiras/desconhecida.svg');
 });
+
+// ---- Cupom de desconto ----
+
+class FormularioDoPedido extends Elemento {
+    constructor({ codigo = '', frete = '2', pagamento = 'PIX' } = {}) {
+        super();
+        this.campos = {
+            codigoCupom: new Elemento({ name: 'codigoCupom', value: codigo }),
+            enderecoId: new Elemento({ name: 'enderecoId', value: '3' }),
+        };
+        this.fretes = [new Elemento({ value: frete, checked: true }), new Elemento({ value: '9' })];
+        this.pagamentos = [new Elemento({ value: pagamento, checked: true }), new Elemento({ value: 'BOLETO' })];
+        this.partes = Object.fromEntries(['[data-cupom-aplicar]', '[data-cupom-mensagem]', '[data-cupom-resumo]',
+            '[data-cupom-subtotal]', '[data-cupom-frete]', '[data-cupom-desconto]', '[data-cupom-total]']
+            .map(seletor => [seletor, new Elemento({ hidden: seletor !== '[data-cupom-aplicar]' })]));
+        this.elements = { namedItem: nome => this.campos[nome] || null };
+    }
+    querySelector(seletor) {
+        if (seletor === 'input[name="freteServiceId"]:checked') return this.fretes.find(r => r.checked) || null;
+        if (seletor === 'input[name="tipoPagamento"]:checked') return this.pagamentos.find(r => r.checked) || null;
+        return this.partes[seletor] || null;
+    }
+    parte(nome) { return this.partes[`[data-cupom-${nome}]`]; }
+}
+
+const SIMULACAO = { subtotal: 1091.8, valor_frete: 21.2, desconto_itens: 9.18, desconto_frete: 5,
+    valor_total: 1098.82, codigo_cupom: 'NATAL10' };
+
+test('reais formata em pt-BR com separador de milhar', () => {
+    const checkout = carregar();
+    assert.equal(checkout.reais(1234.5), 'R$ 1.234,50');
+    assert.equal(checkout.reais(9.18), 'R$ 9,18');
+    assert.equal(checkout.reais(0), 'R$ 0,00');
+});
+
+test('aplicar sem codigo pede o codigo e nao consulta a loja', async () => {
+    const form = new FormularioDoPedido({ codigo: '   ' });
+    const consultas = [];
+    carregar().ligarCupom(form, async url => { consultas.push(url); return respostaOk(SIMULACAO); });
+
+    await form.parte('aplicar').disparar('click');
+
+    assert.deepEqual(consultas, []);
+    assert.equal(form.parte('mensagem').textContent, 'Informe o código do cupom.');
+    assert.equal(form.parte('mensagem').hidden, false);
+});
+
+test('aplicar consulta a simulacao com endereco, frete, pagamento e codigo e mostra o resumo', async () => {
+    const form = new FormularioDoPedido({ codigo: ' natal 10 ', pagamento: 'CREDIT_CARD' });
+    const consultas = [];
+    carregar().ligarCupom(form, async url => { consultas.push(url); return respostaOk(SIMULACAO); });
+
+    await form.parte('aplicar').disparar('click');
+
+    assert.deepEqual(consultas, ['/web/conta/checkout/simulacao?enderecoId=3&freteServiceId=2'
+        + '&tipoPagamento=CREDIT_CARD&codigoCupom=natal%2010']);
+    assert.equal(form.parte('resumo').hidden, false);
+    assert.equal(form.parte('subtotal').textContent, 'R$ 1.091,80');
+    assert.equal(form.parte('frete').textContent, 'R$ 21,20');
+    assert.equal(form.parte('desconto').textContent, '- R$ 14,18');
+    assert.equal(form.parte('total').textContent, 'R$ 1.098,82');
+    assert.equal(form.parte('mensagem').textContent, 'Cupom NATAL10 aplicado.');
+});
+
+test('cupom recusado mostra a mensagem da loja e esconde o resumo', async () => {
+    const form = new FormularioDoPedido({ codigo: 'VELHO' });
+    form.parte('resumo').hidden = false;
+    carregar().ligarCupom(form, async () => ({ ok: false, status: 400, json: async () => ({ message: 'O cupom expirou.' }) }));
+
+    await form.parte('aplicar').disparar('click');
+
+    assert.equal(form.parte('mensagem').textContent, 'O cupom expirou.');
+    assert.equal(form.parte('resumo').hidden, true);
+});
+
+test('falha de rede ao aplicar mostra mensagem generica', async () => {
+    const form = new FormularioDoPedido({ codigo: 'NATAL10' });
+    carregar().ligarCupom(form, async () => { throw new Error('rede'); });
+
+    await form.parte('aplicar').disparar('click');
+
+    assert.equal(form.parte('mensagem').textContent, 'Não foi possível consultar o cupom agora. Tente novamente em instantes.');
+    assert.equal(form.parte('resumo').hidden, true);
+});
+
+test('trocar frete ou pagamento ou editar o codigo esconde o resumo desatualizado', async () => {
+    const form = new FormularioDoPedido({ codigo: 'NATAL10' });
+    carregar().ligarCupom(form, async () => respostaOk(SIMULACAO));
+    await form.parte('aplicar').disparar('click');
+
+    await form.disparar('change');
+    assert.equal(form.parte('resumo').hidden, true);
+    assert.equal(form.parte('mensagem').textContent, 'Clique em Aplicar para recalcular o desconto.');
+
+    await form.parte('aplicar').disparar('click');
+    assert.equal(form.parte('resumo').hidden, false);
+    await form.campos.codigoCupom.disparar('input');
+    assert.equal(form.parte('resumo').hidden, true);
+});

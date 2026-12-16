@@ -27,6 +27,9 @@
         <p>Total: <span class="font-bold" th:text="${'R$ ' + #numbers.formatDecimal(pedido.valorTotal, 1, 'POINT', 2, 'COMMA')}">R$ 0,00</span>
             <span class="text-gray-500" th:if="${pedido.valorFrete != null}"
                   th:text="${'(frete R$ ' + #numbers.formatDecimal(pedido.valorFrete, 1, 'POINT', 2, 'COMMA') + ')'}"></span></p>
+        <p th:if="${pedido.codigoCupom != null}" class="text-green-700">
+            <span th:text="|Desconto (cupom ${pedido.codigoCupom})|">Desconto (cupom)</span>:
+            <span class="font-semibold" th:text="${'- R$ ' + #numbers.formatDecimal(pedido.descontoTotal(), 1, 'POINT', 2, 'COMMA')}">- R$ 0,00</span></p>
         <p class="sm:col-span-2">Entrega: <span th:text="${pedido.enderecoEntrega}"></span></p>
         <p th:if="${pedido.tracking != null}">Rastreio:
             <a th:if="${pedido.trackingUrl != null}" th:href="${pedido.trackingUrl}" target="_blank" rel="noopener"

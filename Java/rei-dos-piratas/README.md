@@ -187,6 +187,25 @@ Perfis fiscais reutilizados pelos produtos na emissão da nota (vários produtos
   - um recorte de NCM e CFOP com o que a loja vende;
   - o perfil "Padrão Shopee", com a configuração atual da Shopee (NCM 49030000, origem 0, CFOP 5102/6102, CSOSN 102, UN, PIS/COFINS 49). Os produtos que já existiam ficaram com esse perfil.
 
+### Cupons — `/cupons` (`CUPOM_WRITE`)
+
+Cupons de desconto nos itens ou no frete, com condições por produto, pedido e cliente (grupos: E dentro do grupo, OU entre grupos; sem grupos o cupom vale para qualquer pedido). O cliente usa o cupom no pedido pelo `codigo_cupom` (ver Pedidos).
+
+| Método | Endpoint | Descrição |
+|---|---|---|
+| GET | `/cupons` | Lista os cupons, do mais recente ao mais antigo (paginado; `204` se não houver) |
+| GET | `/cupons/catalogo` | Campos (tipo e valores aceitos) e operadores (tipos aceitos e aridade) para montar as condições |
+| GET | `/cupons/{id}` | Busca um cupom |
+| POST | `/cupons` | Cria um cupom ativo e sem usos (`201`) |
+| PUT | `/cupons/{id}` | Atualiza; cupom já usado só aceita descrição, `valido_ate` e limites |
+| PUT | `/cupons/{id}/desativar` | Desativa (deixa de valer em pedidos novos) |
+| PUT | `/cupons/{id}/reativar` | Reativa |
+
+- **Corpo do POST/PUT:** `codigo`, `descricao`, `alvo` (`ITENS`/`FRETE`), `tipo_desconto` (`PERCENTUAL`/`VALOR_FIXO`), `valor`, `valor_maximo_desconto` (só no percentual), `valido_de` e `valido_ate` (instantes ISO; o fim não é incluído), `limite_usos`, `limite_usos_por_cliente` e `grupos: [{"condicoes": [{"campo", "operador", "valor"}]}]`.
+- **Valor da condição:** texto lido pelo tipo do campo (número, data `AAAA-MM-DD`, `true`/`false`, constante do enum); listas separadas por `;` em `EM_LISTA`/`FORA_DA_LISTA` e `mínimo;máximo` em `ENTRE`.
+- **Erros (`400`):** dados inválidos (mensagem por campo), condição inválida, código repetido, alteração travada de cupom usado.
+- O catálogo de campos e operadores muda só por migration (`V59`).
+
 ### Carrinho — `/carrinho` (cliente)
 
 | Método | Endpoint | Descrição |
@@ -230,11 +249,14 @@ Todas as rotas exigem `ENDERECO_MANAGE`.
 | GET | `/pedidos/{id}/boleto` | `PEDIDO_READ` | Linha digitável, código de barras, URL e vencimento do boleto |
 | GET | `/pedidos/{id}/nota-fiscal/danfe` | `PEDIDO_READ` | PDF do DANFE da NF-e de venda, depois da autorização (só o dono do pedido ou funcionário; `400` antes da autorização) |
 | GET | `/pedidos/{id}/estornos` | `PEDIDO_READ` | Estornos do pedido |
-| POST | `/pedidos` | `PEDIDO_CREATE` | Faz o pedido com PIX, boleto ou cartão (salvo ou novo, parcelado ou à vista) |
+| POST | `/pedidos/simulacao` | `PEDIDO_CREATE` | Prévia do pedido: frete, desconto do cupom e total, sem criar o pedido, sem baixar estoque e sem reservar o cupom (mesmo corpo do `POST /pedidos`) |
+| POST | `/pedidos` | `PEDIDO_CREATE` | Faz o pedido com PIX, boleto ou cartão (salvo ou novo, parcelado ou à vista); `codigo_cupom` opcional |
 | PUT | `/pedidos/cancelamento/{id}` | `PEDIDO_CANCEL` | Cancela o pedido: estorna se já foi pago, ou cancela a cobrança pendente |
 | PUT | `/pedidos/organizar-pedidos` | `PEDIDO_WRITE` | Cria no Melhor Envio o envio dos pedidos pagos, com a chave da NF-e autorizada, e compra o frete (corpo: lista de ids). Pedido sem nota autorizada: nada é feito e a resposta lista os ids |
 | PUT | `/pedidos/gerar-etiquetas` | `PEDIDO_WRITE` | Gera as etiquetas no Melhor Envio |
 | PUT | `/pedidos/imprimir-etiquetas` | `PEDIDO_WRITE` | Devolve o link de impressão das etiquetas |
+
+**Cupom no pedido** (um por pedido): `codigo_cupom` no corpo (maiúsculas e espaços não importam). Cupom inexistente, inativo, fora da validade, esgotado, no limite do cliente ou que não se aplica: `400` e nada é gravado. O desconto dos itens é rateado entre os itens elegíveis (`produtos_adicionados[].valor_desconto`); o de frete desconta o frete. A resposta traz `codigo_cupom`, `desconto_itens` e `desconto_frete`; `valor_frete` é o frete cheio e `valor_total` já vem com o desconto (é o valor cobrado no Asaas e a base do parcelamento). O uso do cupom é reservado na mesma transação que grava o pedido e volta ao cupom em qualquer cancelamento (pelo cliente, por vencimento, por recusa do cartão); a devolução não devolve o uso. Na devolução, o reembolso de cada item é o valor pago por ele (com desconto), proporcional às unidades devolvidas; no arrependimento do pedido inteiro entra o frete efetivamente pago. Na NF-e de venda o desconto dos itens vai em `items[].discount_cents` e o desconto de frete, por enquanto, como frete líquido (decisão D-07 pendente com o contador).
 
 O status do pedido avança sozinho pelos eventos do Asaas (pagamento) e do Melhor Envio (postagem e entrega). Não há endpoint para marcar pagamento ou envio manualmente.
 
@@ -343,13 +365,15 @@ Respostas do `POST /pedidos` com cartão:
   - checkout:
     - novo endereço pelo CEP: a página consulta `GET /web/conta/cep/{cep}`, e rua, bairro, cidade e estado ficam somente leitura (no CEP geral, rua e bairro ficam livres);
     - frete e PIX, boleto ou cartão;
+    - cupom de desconto: "Aplicar" mostra a prévia (`GET /web/conta/checkout/simulacao`, sem reservar nada) e o código segue com o pedido, que confere o cupom de novo;
     - o bloco de cartão (salvos e novo) só aparece com "Cartão de crédito", com a imagem da bandeira (`static/assets/bandeiras/`);
   - pagamento: QR Code do PIX, linha digitável do boleto e status do cartão;
-  - meus pedidos e cancelamento;
+  - meus pedidos (o detalhe mostra o cupom e o desconto) e cancelamento;
   - estornos, com o link de dados bancários do boleto;
   - pedido de devolução.
 - **Funcionário:**
   - `/web/informacoes-fiscais`, o cadastro dos perfis fiscais (o produto escolhe um perfil no formulário);
+  - `/web/cupons`, o cadastro dos cupons (`CUPOM_WRITE`): condições em grupos montadas no formulário (`assets/cupom-regras.js`), datas no horário de Brasília, desativar/reativar;
   - `/web/produtos/desativados`, os produtos desativados, com o botão "Reativar";
   - `/web/produtos/novo|editar|excluir`, a gestão de produtos. A imagem é escolhida no formulário e enviada direto ao S3 (`assets/produto-imagem.js`: PNG, JPEG ou WEBP até 5 MB; salvar fica bloqueado durante o envio);
   - `/web/pedidos`, o painel de envio (o detalhe mostra pagamento, estornos e cancelamento);

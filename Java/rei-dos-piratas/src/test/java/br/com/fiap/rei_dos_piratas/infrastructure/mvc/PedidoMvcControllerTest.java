@@ -40,6 +40,30 @@ class PedidoMvcControllerTest {
     }
 
     @Test
+    void detalheDoPedidoComCupomMostraOCupomEODesconto() throws Exception {
+        when(pedidos.findById(10L)).thenReturn(new PedidoOutDto(10L, LocalDate.now(), null, null, null,
+                new BigDecimal("98.82"), new BigDecimal("21.20"), StatusEnum.PREPARANDO_ENVIO, List.of(), "Cliente",
+                "Praça da Sé, 45", null, null, null, null, null, null, TipoPagamentoEnum.PIX, null, "pay_1", null,
+                StatusPagamentoEnum.RECEBIDO, "NATAL10", new BigDecimal("9.18"), new BigDecimal("5.00")));
+        when(pedidos.listarEstornos(10L)).thenReturn(List.of());
+
+        mvc.perform(get("/web/pedidos/10"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Desconto (cupom NATAL10)")))
+                .andExpect(content().string(containsString("- R$ 14,18")));
+    }
+
+    @Test
+    void detalheDoPedidoSemCupomNaoMostraDesconto() throws Exception {
+        when(pedidos.findById(10L)).thenReturn(pedido(StatusEnum.PREPARANDO_ENVIO));
+        when(pedidos.listarEstornos(10L)).thenReturn(List.of());
+
+        mvc.perform(get("/web/pedidos/10"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("Desconto (cupom"))));
+    }
+
+    @Test
     void detalheDeveMostrarOStatusDoPagamentoEOsEstornos() throws Exception {
         when(pedidos.findById(10L)).thenReturn(pedido(StatusEnum.CANCELADO));
         when(pedidos.listarEstornos(10L)).thenReturn(List.of(new EstornoOutDto(5L, OrigemEstornoEnum.CANCELAMENTO, null,

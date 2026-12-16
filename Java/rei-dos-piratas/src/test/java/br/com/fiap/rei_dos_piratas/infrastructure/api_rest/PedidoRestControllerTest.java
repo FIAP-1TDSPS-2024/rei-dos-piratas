@@ -348,6 +348,67 @@ class PedidoRestControllerTest {
 
     @Test
     @WithMockUser(username = "jonas", roles = {"CLIENT"})
+    void fazerPedido_RecebeOCodigoDoCupomEmSnakeCase() throws Exception {
+        this.mockMvc.perform(post("/pedidos")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"frete_service_id": 1, "endereco_entrega_id": 1, "tipo_pagamento": "PIX",
+                         "produtos_adicionados": [{"produto_id": 1, "quantidade": 1}], "codigo_cupom": "NATAL10"}
+                        """));
+
+        org.mockito.ArgumentCaptor<PedidoInDto> captor = org.mockito.ArgumentCaptor.forClass(PedidoInDto.class);
+        verify(this.pedidoController).fazerPedido(captor.capture(), any());
+        org.assertj.core.api.Assertions.assertThat(captor.getValue().codigoCupom()).isEqualTo("NATAL10");
+    }
+
+    @Test
+    @WithMockUser(username = "jonas", roles = {"CLIENT"})
+    void simularPedido_DevolveOsValoresEmSnakeCase() throws Exception {
+        when(this.pedidoController.simularPedido(any(PedidoInDto.class))).thenReturn(
+                new br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.SimulacaoPedidoOutDto(new BigDecimal("200.00"),
+                        new BigDecimal("20.00"), new BigDecimal("10.00"), new BigDecimal("5.00"),
+                        new BigDecimal("205.00"), "NATAL"));
+
+        this.mockMvc.perform(post("/pedidos/simulacao")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"frete_service_id": 1, "endereco_entrega_id": 1, "tipo_pagamento": "PIX",
+                                 "produtos_adicionados": [{"produto_id": 1, "quantidade": 1}], "codigo_cupom": "NATAL"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.subtotal", is(200.00)))
+                .andExpect(jsonPath("$.valor_frete", is(20.00)))
+                .andExpect(jsonPath("$.desconto_itens", is(10.00)))
+                .andExpect(jsonPath("$.desconto_frete", is(5.00)))
+                .andExpect(jsonPath("$.valor_total", is(205.00)))
+                .andExpect(jsonPath("$.codigo_cupom", is("NATAL")));
+        verify(this.pedidoController, never()).fazerPedido(any(), any());
+    }
+
+    @Test
+    void findById_TrazCupomEDescontosEmSnakeCase() throws Exception {
+        ProdutoOutDto produtoOut = new ProdutoOutDto(1L, "Produto Teste Número 01",
+                "Descrição do produto teste número 01 com mais detalhes", "Jonas Oliveira", CategoriaEnum.AVENTURA,
+                "http://exemplo.com/imagem.jpg", BigDecimal.valueOf(100), BigDecimal.valueOf(100), 50,
+                BigDecimal.valueOf(20), BigDecimal.valueOf(15), BigDecimal.valueOf(0.2), BigDecimal.valueOf(0.3),
+                CondicaoEnum.NOVO);
+        PedidoOutDto pedido = new PedidoOutDto(1L, LocalDate.now(), null, null, null, new BigDecimal("185.00"),
+                new BigDecimal("20.00"), StatusEnum.AGUARDANDO_PAGAMENTO,
+                List.of(new ItemProdutoOutDto(produtoOut, 2, BigDecimal.valueOf(100), 31L, new BigDecimal("20.00"))),
+                null, null, null, null, null, null, null, null, null, null, null, null, null,
+                "NATAL", new BigDecimal("20.00"), new BigDecimal("15.00"));
+        when(this.pedidoController.findById(1L)).thenReturn(pedido);
+
+        this.mockMvc.perform(get("/pedidos/{id}", 1L))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.codigo_cupom", is("NATAL")))
+                .andExpect(jsonPath("$.desconto_itens", is(20.00)))
+                .andExpect(jsonPath("$.desconto_frete", is(15.00)))
+                .andExpect(jsonPath("$.produtos_adicionados[0].valor_desconto", is(20.00)));
+    }
+
+    @Test
+    @WithMockUser(username = "jonas", roles = {"CLIENT"})
     void fazerPedido_DeveRepassarOPrimeiroIpDoXForwardedFor() throws Exception {
         // Atrás do load balancer, o IP do comprador é o primeiro da lista
         this.mockMvc.perform(post("/pedidos")

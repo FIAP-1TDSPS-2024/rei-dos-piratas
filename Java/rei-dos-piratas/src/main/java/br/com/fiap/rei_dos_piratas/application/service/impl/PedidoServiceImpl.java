@@ -55,13 +55,15 @@ public class PedidoServiceImpl implements PedidoService {
     private final EmissaoNotaFiscalService emissaoNotaFiscalService;
     private final NotaFiscalService notaFiscalService;
     private final EmailService emailService;
+    private final CupomPedidoService cupomPedidoService;
     private final String urlLoja;
 
     public PedidoServiceImpl(PedidoRepository repository, ProdutoRepository produtoRepository, EnderecoService enderecoService, DadosEmpresaRepository dadosEmpresaRepository, FreteService freteService, GatewayFrete gatewayFrete, ClienteService clienteService, GatewayPagamento gatewayPagamento, UsuarioAtualService usuarioAtual,
                              CartaoService cartaoService, RegraParcelamento regraParcelamento, RegraBoleto regraBoleto,
                              ExecutorTransacional executorTransacional, EstornoPagamentoService estornoPagamentoService,
                              EmissaoNotaFiscalService emissaoNotaFiscalService, NotaFiscalService notaFiscalService, EmailService emailService,
-                             String urlLoja) {
+                             CupomPedidoService cupomPedidoService, String urlLoja) {
+        this.cupomPedidoService = cupomPedidoService;
         this.emissaoNotaFiscalService = emissaoNotaFiscalService;
         this.notaFiscalService = notaFiscalService;
         this.cartaoService = cartaoService;
@@ -251,7 +253,7 @@ public class PedidoServiceImpl implements PedidoService {
             return;
         }
         log.warn("Falha ao cobrar o pedido ID={} no fornecedor — cancelando e devolvendo estoque", pedidoId);
-        this.devolverEstoque(pedido);
+        this.devolverReservas(pedido);
         pedido.setStatus(StatusEnum.CANCELADO);
         pedido.getPagamento().setStatus(StatusPagamentoEnum.CANCELADO);
         this.repository.update(pedido);
@@ -259,17 +261,23 @@ public class PedidoServiceImpl implements PedidoService {
 
     private void registrarRecusa(Pedido pedido, String motivo) {
         log.warn("Pagamento com cartão recusado para pedido ID={} — cancelando pedido e devolvendo estoque", pedido.getId());
-        this.devolverEstoque(pedido);
+        this.devolverReservas(pedido);
         pedido.setStatus(StatusEnum.CANCELADO);
         pedido.getPagamento().setStatus(StatusPagamentoEnum.RECUSADO);
         pedido.getPagamento().setMotivoRecusa(motivo);
         this.repository.update(pedido);
     }
 
-    private Pedido criarPedido(Pedido pedido) {
-        log.info("Iniciando criação de pedido para cliente ID={}, endereço de entrega CEP={}, serviço de frete ID={}",
-                pedido.getCliente().getId(), pedido.getEnderecoEntrega().getCep(), pedido.getServicoEntrega());
+    @Override
+    public Pedido simularPedido(Pedido pedido) {
+        this.calcularValores(pedido);
+        log.debug("[PEDIDO] Simulação: frete R${}, desconto R${}, total R${}", pedido.getValorFrete(),
+                pedido.getDescontoItens().add(pedido.getDescontoFrete()), pedido.getValorTotal());
+        return pedido;
+    }
 
+    /** Frete do serviço escolhido, desconto do cupom e total: o mesmo cálculo na simulação e na criação. */
+    private void calcularValores(Pedido pedido) {
         log.debug("Consultando fretes disponíveis para CEP={} com {} produto(s)",
                 pedido.getEnderecoEntrega().getCep(), pedido.getProdutosAdicionados().size());
 
@@ -290,7 +298,16 @@ public class PedidoServiceImpl implements PedidoService {
         }
 
         pedido.setValorFrete(consultaFrete.get().preco());
-        pedido.setValorTotal(calcularValorTotalPedido(pedido));
+        // Antes do total: o cupom pode descontar os itens ou o frete (recusa aqui não grava nada)
+        this.cupomPedidoService.aplicar(pedido);
+        pedido.setValorTotal(pedido.calcularValorTotal());
+    }
+
+    private Pedido criarPedido(Pedido pedido) {
+        log.info("Iniciando criação de pedido para cliente ID={}, endereço de entrega CEP={}, serviço de frete ID={}",
+                pedido.getCliente().getId(), pedido.getEnderecoEntrega().getCep(), pedido.getServicoEntrega());
+
+        this.calcularValores(pedido);
 
         if (pedido.getPagamento() != null) {
             pedido.getPagamento().setValor(pedido.getValorTotal());
@@ -308,6 +325,9 @@ public class PedidoServiceImpl implements PedidoService {
         pedido.setCliente(cliente);
 
         Pedido pedidoCriado = this.repository.create(pedido);
+        // Mesma transação do pedido: reserva atômica do uso; esgotado ou no limite do cliente desfaz tudo
+        this.cupomPedidoService.registrarUso(pedidoCriado);
+        pedidoCriado.setCodigoCupom(pedido.getCodigoCupom());
 
         log.info("Pedido criado com sucesso: ID={}, status={}, valor total=R${}",
                 pedidoCriado.getId(), pedidoCriado.getStatus(), pedidoCriado.getValorTotal());
@@ -772,7 +792,7 @@ public class PedidoServiceImpl implements PedidoService {
     }
 
     private void marcarCancelado(Pedido pedido) {
-        this.devolverEstoque(pedido);
+        this.devolverReservas(pedido);
         pedido.setStatus(StatusEnum.CANCELADO);
     }
 
@@ -818,6 +838,12 @@ public class PedidoServiceImpl implements PedidoService {
         }
 
         return this.gatewayPagamento.obterQrCodePix(pedido.getPagamento().getIdCobranca());
+    }
+
+    /** Cancelamento: devolve o estoque e o uso do cupom (os dois são idempotentes por chamada única do caminho). */
+    private void devolverReservas(Pedido pedido) {
+        this.devolverEstoque(pedido);
+        this.cupomPedidoService.liberarUso(pedido.getId());
     }
 
     private void devolverEstoque(Pedido pedido) {
@@ -890,7 +916,7 @@ public class PedidoServiceImpl implements PedidoService {
         }
 
         log.info("Cancelando pedido ID={} por cobrança vencida e devolvendo estoque", pedidoId);
-        this.devolverEstoque(pedido);
+        this.devolverReservas(pedido);
         pedido.setStatus(StatusEnum.CANCELADO);
         if (pedido.getPagamento() != null) {
             pedido.getPagamento().setStatus(StatusPagamentoEnum.CANCELADO);
@@ -964,6 +990,10 @@ public class PedidoServiceImpl implements PedidoService {
         variaveis.put("itens", itens);
         variaveis.put("valorFrete", pedido.getValorFrete());
         variaveis.put("valorTotal", pedido.getValorTotal());
+        if (pedido.getCupomId() != null) {
+            variaveis.put("codigoCupom", pedido.getCodigoCupom());
+            variaveis.put("valorDesconto", pedido.getDescontoItens().add(pedido.getDescontoFrete()));
+        }
         variaveis.put("formaPagamento", descricaoFormaPagamento(pedido.getTipoPagamento()));
         variaveis.put("linkPedido", this.linkPedido(pedido));
         return new SolicitacaoEmail(pedido.getCliente(), TipoEmailEnum.CONFIRMACAO_PEDIDO,
@@ -1055,21 +1085,5 @@ public class PedidoServiceImpl implements PedidoService {
         log.debug("Pedido ID={} enriquecido: pedidoFrete UUID={}, previsão de entrega={}",
                 pedido.getId(), envio.id(), pedido.getDataPrevisaoEntrega());
         return this.repository.update(pedido);
-    }
-
-    private BigDecimal calcularValorTotalPedido(Pedido pedido){
-
-        if (pedido.getValorFrete() == null){
-            throw new RegraDeNegocioException("Consulte o valor do frete do pedido antes do cálculo de valor total");
-        }
-
-        //O valor total do pedido é calculado somando os valores dos produtos, multplicando por sua quantidade e por fim adicionando o valor do frete
-        return pedido.getProdutosAdicionados()
-                .stream()
-                .map(item -> item
-                        .getPrecoUnitario()
-                        .multiply(BigDecimal.valueOf(item.getQuantidade())))
-                .reduce(BigDecimal.ZERO, BigDecimal::add)
-                .add(pedido.getValorFrete());
     }
 }

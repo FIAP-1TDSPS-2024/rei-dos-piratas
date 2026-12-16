@@ -112,6 +112,31 @@ class GatewayNfeSysVeloxTest {
     }
 
     @Test
+    void itemSemDescontoNaoEnviaODesconto() throws Exception {
+        emissaoAceita();
+
+        gateway.emitir(venda(TipoPagamentoEnum.PIX));
+
+        assertThat(corpoEnviado().path("items").get(0).has("discount_cents")).isFalse();
+        assertThat(corpoEnviado().has("discount_cents")).isFalse();
+    }
+
+    @Test
+    void descontoDoItemVaiEmCentavosNoProprioItem() throws Exception {
+        emissaoAceita();
+        ItemNotaFiscal comDesconto = new ItemNotaFiscal("One Piece Vol. 1", "49030000", "5102", "UN", "102", "49",
+                "49", 0, null, 2, new BigDecimal("39.90"), new BigDecimal("7.98"));
+
+        gateway.emitir(new SolicitacaoNotaFiscal("nfe-pedido-10", false, null, destinatario(), List.of(comDesconto),
+                new BigDecimal("15.00"), TipoPagamentoEnum.PIX, 0, 1, 2, "Pedido 10", null));
+
+        JsonNode corpo = corpoEnviado();
+        assertThat(corpo.path("items").get(0).path("discount_cents").asLong()).isEqualTo(798L);
+        assertThat(corpo.path("items").get(0).path("unit_price_cents").asLong()).isEqualTo(3990L);
+        assertThat(corpo.has("discount_cents")).isFalse();
+    }
+
+    @Test
     void emissaoConverteOsValoresParaCentavos() throws Exception {
         emissaoAceita();
 

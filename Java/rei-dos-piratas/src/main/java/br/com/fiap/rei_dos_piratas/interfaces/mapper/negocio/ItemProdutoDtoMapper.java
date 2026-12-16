@@ -10,7 +10,8 @@ public class ItemProdutoDtoMapper {
         return new ItemProdutoOutDto(
                 ProdutoDtoMapper.toDto(itemProdutoPedido.getProduto()),
                 itemProdutoPedido.getQuantidade(), itemProdutoPedido.getPrecoUnitario(),
-                itemProdutoPedido.getId()
+                itemProdutoPedido.getId(),
+                itemProdutoPedido.getValorDesconto() == null ? java.math.BigDecimal.ZERO : itemProdutoPedido.getValorDesconto()
         );
     }
 

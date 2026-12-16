@@ -115,6 +115,8 @@ public class SecurityConfig {
                                 "/web/produtos/*/reativar").hasRole("PRODUTO_WRITE")
                         // Perfis fiscais dos produtos (API e painel): quem cadastra produto
                         .requestMatchers("/informacoes-fiscais/**", "/web/informacoes-fiscais/**").hasRole("PRODUTO_WRITE")
+                        // Cupons de desconto (API e painel)
+                        .requestMatchers("/cupons/**", "/web/cupons/**").hasRole("CUPOM_WRITE")
                         // Gerenciamento funcionários
                         .requestMatchers(HttpMethod.PUT, "/funcionarios/**").hasRole("FUNCIONARIO_WRITE")
                         .requestMatchers(HttpMethod.POST, "/funcionarios/**").hasRole("FUNCIONARIO_WRITE")

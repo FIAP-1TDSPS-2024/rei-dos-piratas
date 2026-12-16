@@ -16,10 +16,12 @@ public class JpaItemProdutoMapper {
     }
 
     public static ItemProdutoPedido toEntity(JpaProdutosPedidoEntity jpaProdutosPedidoEntity) {
-        return new ItemProdutoPedido(
+        ItemProdutoPedido item = new ItemProdutoPedido(
                 jpaProdutosPedidoEntity.getId(),
                 JpaProdutoMapper.toEntity(jpaProdutosPedidoEntity.getProduto()),
                 jpaProdutosPedidoEntity.getQuantidade(), jpaProdutosPedidoEntity.getPrecoUnitario());
+        item.setValorDesconto(jpaProdutosPedidoEntity.getValorDesconto());
+        return item;
     }
 
     public static JpaProdutosPedidoEntity toJpaProdutosPedidosEntity(ItemProdutoPedido itemProdutoPedido){
@@ -27,7 +29,8 @@ public class JpaItemProdutoMapper {
                 itemProdutoPedido.getId(),
                 JpaProdutoMapper.toJpaEntity(itemProdutoPedido.getProduto()),
                 null,
-                itemProdutoPedido.getQuantidade(), itemProdutoPedido.getPrecoUnitario()
+                itemProdutoPedido.getQuantidade(), itemProdutoPedido.getPrecoUnitario(),
+                itemProdutoPedido.getValorDesconto() == null ? java.math.BigDecimal.ZERO : itemProdutoPedido.getValorDesconto()
         );
     }
 

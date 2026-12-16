@@ -71,6 +71,42 @@ class PedidoDtoMapperTest {
         assertThat(dto.statusPagamento()).isEqualTo(br.com.fiap.rei_dos_piratas.domain.Enum.StatusPagamentoEnum.CONFIRMADO);
     }
 
+    private static Pedido pedidoComItem() {
+        br.com.fiap.rei_dos_piratas.domain.entity.Produto produto = new br.com.fiap.rei_dos_piratas.domain.entity.Produto();
+        produto.setId(9L);
+        produto.setPreco(new BigDecimal("45.90"));
+        Pedido pedido = new Pedido(null, null, new ArrayList<>(java.util.List.of(
+                new br.com.fiap.rei_dos_piratas.domain.entity.ItemProdutoPedido(31L, produto, 2))), 1L, TipoPagamentoEnum.PIX);
+        pedido.setValorFrete(new BigDecimal("20.00"));
+        return pedido;
+    }
+
+    @Test
+    void pedidoComCupomTrazOCodigoEOsDescontos() {
+        Pedido pedido = pedidoComItem();
+        pedido.aplicarCupom(7L, "NATAL", new br.com.fiap.rei_dos_piratas.domain.entity.cupom.AplicacaoCupom(
+                java.util.List.of(new BigDecimal("9.18")), new BigDecimal("5.00")));
+
+        PedidoOutDto dto = PedidoDtoMapper.toDto(pedido);
+
+        assertThat(dto.codigoCupom()).isEqualTo("NATAL");
+        assertThat(dto.descontoItens()).isEqualByComparingTo("9.18");
+        assertThat(dto.descontoFrete()).isEqualByComparingTo("5.00");
+        assertThat(dto.valorFrete()).isEqualByComparingTo("20.00");
+        assertThat(dto.freteCobrado()).isEqualByComparingTo("15.00");
+        assertThat(dto.produtosAdicionados().getFirst().valorDesconto()).isEqualByComparingTo("9.18");
+    }
+
+    @Test
+    void pedidoSemCupomTemDescontosZeradosESemCodigo() {
+        PedidoOutDto dto = PedidoDtoMapper.toDto(pedidoComItem());
+
+        assertThat(dto.codigoCupom()).isNull();
+        assertThat(dto.descontoItens()).isEqualByComparingTo("0");
+        assertThat(dto.descontoFrete()).isEqualByComparingTo("0");
+        assertThat(dto.produtosAdicionados().getFirst().valorDesconto()).isEqualByComparingTo("0");
+    }
+
     @Test
     void itensDoPedidoDevemTrazerOIdDoItemParaPedirDevolucao() {
         // Arrange

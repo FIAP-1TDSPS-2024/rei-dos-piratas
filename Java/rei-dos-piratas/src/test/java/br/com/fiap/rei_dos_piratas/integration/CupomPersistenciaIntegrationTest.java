@@ -4,13 +4,16 @@ import br.com.fiap.rei_dos_piratas.domain.Enum.AlvoDescontoEnum;
 import br.com.fiap.rei_dos_piratas.domain.Enum.SexoEnum;
 import br.com.fiap.rei_dos_piratas.domain.Enum.TipoDescontoEnum;
 import br.com.fiap.rei_dos_piratas.domain.entity.Cliente;
+import br.com.fiap.rei_dos_piratas.domain.entity.Page;
 import br.com.fiap.rei_dos_piratas.domain.entity.cupom.CampoRegraCupom;
+import br.com.fiap.rei_dos_piratas.domain.entity.cupom.CatalogoRegrasCupom;
 import br.com.fiap.rei_dos_piratas.domain.entity.cupom.Cupom;
 import br.com.fiap.rei_dos_piratas.domain.entity.cupom.GrupoRegraCupom;
 import br.com.fiap.rei_dos_piratas.domain.entity.cupom.OperadorRegraCupom;
 import br.com.fiap.rei_dos_piratas.domain.entity.cupom.RegraCupom;
 import br.com.fiap.rei_dos_piratas.domain.entity.cupom.UsoCupom;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.UniqueKeyDuplicatedException;
+import br.com.fiap.rei_dos_piratas.domain.repository.CatalogoRegraCupomRepository;
 import br.com.fiap.rei_dos_piratas.domain.repository.ClienteRepository;
 import br.com.fiap.rei_dos_piratas.domain.repository.CupomRepository;
 import br.com.fiap.rei_dos_piratas.domain.repository.PerfilRepository;
@@ -52,6 +55,7 @@ class CupomPersistenciaIntegrationTest {
     @Autowired EntityManager em;
     @Autowired CupomRepository cupons;
     @Autowired UsoCupomRepository usos;
+    @Autowired CatalogoRegraCupomRepository catalogoRegras;
     @Autowired ClienteRepository clientes;
     @Autowired PerfilRepository perfis;
 
@@ -189,6 +193,39 @@ class CupomPersistenciaIntegrationTest {
 
         assertThat(cupons.findByCodigo("FRETEGRATIS")).get().extracting(Cupom::getId).isEqualTo(id);
         assertThat(cupons.findByCodigo("NAOEXISTE")).isEmpty();
+    }
+
+    @Test
+    void listagemVemDoMaisRecenteEPaginada() {
+        gravar(cupom("ANTIGO").criadoEm(AGORA.minus(Duration.ofDays(3))).build());
+        gravar(cupom("MEIO").criadoEm(AGORA.minus(Duration.ofDays(2))).build());
+        gravar(cupom("RECENTE").criadoEm(AGORA.minus(Duration.ofDays(1))).build());
+
+        Page<Cupom> primeira = cupons.listar(0, 2);
+        Page<Cupom> segunda = cupons.listar(1, 2);
+
+        assertThat(primeira.numberOfPages()).isEqualTo(2);
+        assertThat(primeira.pageNumber()).isZero();
+        assertThat(primeira.pageItems()).extracting(Cupom::getCodigo).containsExactly("RECENTE", "MEIO");
+        assertThat(segunda.pageItems()).extracting(Cupom::getCodigo).containsExactly("ANTIGO");
+    }
+
+    @Test
+    void listagemSemCuponsTemZeroPaginas() {
+        Page<Cupom> pagina = cupons.listar(0, 20);
+
+        assertThat(pagina.pageItems()).isEmpty();
+        assertThat(pagina.numberOfPages()).isZero();
+    }
+
+    @Test
+    void catalogoTrazTodosOsCamposEOperadoresComOsRotulos() {
+        CatalogoRegrasCupom catalogo = catalogoRegras.carregar();
+
+        assertThat(catalogo.campos()).hasSize(CampoRegraCupom.values().length);
+        assertThat(catalogo.campos().get(0)).isEqualTo(new CatalogoRegrasCupom.Campo(PRODUTO_ID, "Produto específico"));
+        assertThat(catalogo.operadores()).hasSize(OperadorRegraCupom.values().length)
+                .contains(new CatalogoRegrasCupom.Operador(IGUAL, "é igual a"));
     }
 
     @Test

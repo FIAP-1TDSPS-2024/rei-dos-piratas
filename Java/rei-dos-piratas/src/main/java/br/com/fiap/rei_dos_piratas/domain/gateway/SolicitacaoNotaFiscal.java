@@ -65,7 +65,8 @@ public record SolicitacaoNotaFiscal(
                 null,
                 destinatario,
                 itens,
-                pedido.getValorFrete(),
+                // Provisório (D-07): desconto do cupom de frete vai como frete líquido, até a decisão do contador
+                pedido.freteCobrado(),
                 pedido.getTipoPagamento(),
                 regra.modalidadeFrete(),
                 null,
@@ -91,6 +92,7 @@ public record SolicitacaoNotaFiscal(
                 perfil.getOrigem().id().intValue(),
                 perfil.getCest() == null ? null : perfil.getCest().codigo(),
                 item.getQuantidade(),
-                item.getPrecoUnitario());
+                item.getPrecoUnitario(),
+                item.getValorDesconto());
     }
 }

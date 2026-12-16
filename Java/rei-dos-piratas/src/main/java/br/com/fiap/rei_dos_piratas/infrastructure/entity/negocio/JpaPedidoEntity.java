@@ -78,4 +78,29 @@ public class JpaPedidoEntity {
     @OneToOne(mappedBy = "pedido", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private JpaPagamentoEntity pagamento;
 
+    /** Cupom usado (outro agregado: só o id). */
+    @Column(name = "cupom_id")
+    private Long cupomId;
+
+    /** Código do cupom, só para leitura. */
+    @org.hibernate.annotations.Formula("(SELECT c.codigo FROM CUPONS c WHERE c.id = cupom_id)")
+    private String codigoCupom;
+
+    @Column(name = "desconto_itens", nullable = false, precision = 10, scale = 2)
+    private BigDecimal descontoItens = BigDecimal.ZERO;
+
+    @Column(name = "desconto_frete", nullable = false, precision = 10, scale = 2)
+    private BigDecimal descontoFrete = BigDecimal.ZERO;
+
+    public JpaPedidoEntity(Long id, LocalDate dataPedido, LocalDate dataEntrega, LocalDate dataPrevisaoEntrega,
+                           LocalDate dataCancelamento, BigDecimal valorTotal, BigDecimal valorFrete, StatusEnum status,
+                           JpaClienteEntity cliente, List<JpaProdutosPedidoEntity> produtosAdicionados,
+                           JpaEnderecoEntity enderecoEntrega, Long servicoEntrega,
+                           br.com.fiap.rei_dos_piratas.infrastructure.entity.fiscal.JpaNotaFiscalEntity notaFiscal,
+                           UUID pedidoFrete, String protocoloEnvio, String statusEnvio, String tracking,
+                           String trackingUrl, JpaPagamentoEntity pagamento) {
+        this(id, dataPedido, dataEntrega, dataPrevisaoEntrega, dataCancelamento, valorTotal, valorFrete, status,
+                cliente, produtosAdicionados, enderecoEntrega, servicoEntrega, notaFiscal, pedidoFrete, protocoloEnvio,
+                statusEnvio, tracking, trackingUrl, pagamento, null, null, BigDecimal.ZERO, BigDecimal.ZERO);
+    }
 }
