@@ -385,6 +385,45 @@ class GatewayPagamentoAsaasTest {
     }
 
     @Test
+    void buscarCobrancaDoPedidoFiltraPelaReferenciaEDevolveOId() {
+        asaas.stubFor(get(urlPathEqualTo("/v3/payments")).withQueryParam("externalReference", equalTo("42"))
+                .willReturn(okJson("""
+                        {"object":"list","hasMore":false,"totalCount":1,"limit":10,"offset":0,
+                         "data":[{"object":"payment","id":"pay_42","status":"CONFIRMED","externalReference":"42",
+                                  "billingType":"CREDIT_CARD","deleted":false}]}""")));
+
+        assertThat(gateway.buscarCobrancaDoPedido(42L)).contains("pay_42");
+    }
+
+    @Test
+    void buscarCobrancaDoPedidoSemCobrancaDevolveVazio() {
+        asaas.stubFor(get(urlPathEqualTo("/v3/payments")).withQueryParam("externalReference", equalTo("42"))
+                .willReturn(okJson("""
+                        {"object":"list","hasMore":false,"totalCount":0,"limit":10,"offset":0,"data":[]}""")));
+
+        assertThat(gateway.buscarCobrancaDoPedido(42L)).isEmpty();
+    }
+
+    @Test
+    void buscarCobrancaDoPedidoIgnoraCobrancaRemovida() {
+        asaas.stubFor(get(urlPathEqualTo("/v3/payments")).withQueryParam("externalReference", equalTo("42"))
+                .willReturn(okJson("""
+                        {"object":"list","hasMore":false,"totalCount":2,"limit":10,"offset":0,
+                         "data":[{"id":"pay_velha","status":"PENDING","externalReference":"42","deleted":true},
+                                 {"id":"pay_nova","status":"PENDING","externalReference":"42","deleted":false}]}""")));
+
+        assertThat(gateway.buscarCobrancaDoPedido(42L)).contains("pay_nova");
+    }
+
+    @Test
+    void buscarCobrancaDoPedidoSemRespostaViraCobrancaSemResposta() {
+        asaas.stubFor(get(urlPathEqualTo("/v3/payments")).willReturn(okJson("{}").withFixedDelay(3000)));
+
+        assertThatThrownBy(() -> gateway.buscarCobrancaDoPedido(42L))
+                .isInstanceOf(CobrancaSemRespostaException.class);
+    }
+
+    @Test
     void cancelarCobrancaDeveExcluirACobrancaNoAsaas() {
         // Arrange
         asaas.stubFor(delete(urlPathEqualTo("/v3/payments/pay_p")).willReturn(okJson("""

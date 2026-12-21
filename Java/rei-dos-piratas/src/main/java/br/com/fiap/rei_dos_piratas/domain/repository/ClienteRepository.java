@@ -12,4 +12,14 @@ public interface ClienteRepository {
     void delete(Long id);
     Cliente findByUsername(String username);
     Cliente findByEmail(String email);
+
+    /** Ids dos clientes com e-mail ainda não confirmado e cadastrados antes de {@code limite}, em ordem de id. */
+    java.util.List<Long> findPendentesCadastradosAntes(java.time.LocalDate limite);
+
+    /**
+     * Apaga de vez o cadastro que nunca foi confirmado (cliente, carrinho, links e e-mails registrados), liberando
+     * e-mail, CPF e username. Não apaga se o e-mail já foi confirmado ou se o cliente tem pedido, endereço, cartão,
+     * uso de cupom ou login externo: devolve {@code false}. Exige transação.
+     */
+    boolean excluirCadastroPendente(Long id);
 }

@@ -673,6 +673,81 @@ public class PedidoServiceImpl implements PedidoService {
 
     static final String MOTIVO_CANCELAMENTO_VENCIMENTO = "O prazo para pagamento terminou sem a confirmação do pagamento.";
     static final String MOTIVO_CANCELAMENTO_RECUSA = "O pagamento com cartão não foi aprovado.";
+    static final String MOTIVO_CANCELAMENTO_SEM_CONFIRMACAO = "Não conseguimos confirmar o pagamento com a operadora do cartão.";
+
+    @Override
+    public int expirarPedidosDeCartaoSemCobranca(LocalDateTime limite) {
+        List<Long> ids = this.repository.findCartaoSemCobrancaCriadosAntes(limite);
+        if (ids.isEmpty()) {
+            return 0;
+        }
+        log.info("[EXPIRACAO-PEDIDO] {} pedido(s) de cartão sem cobrança para resolver", ids.size());
+        int cancelados = 0;
+        for (Long pedidoId : ids) {
+            if (this.expirarPedidoDeCartaoSemCobranca(pedidoId)) {
+                cancelados++;
+            }
+        }
+        return cancelados;
+    }
+
+    /** Consulta o fornecedor fora de transação e grava o resultado relendo o pedido. Devolve se cancelou. */
+    private boolean expirarPedidoDeCartaoSemCobranca(Long pedidoId) {
+        Optional<String> cobranca;
+        try {
+            cobranca = this.gatewayPagamento.buscarCobrancaDoPedido(pedidoId);
+        } catch (ApiExternaException e) {
+            // CobrancaSemRespostaException também: tenta de novo na próxima rodada
+            log.warn("[EXPIRACAO-PEDIDO] Consulta da cobrança do pedido ID={} falhou ({}); fica para a próxima rodada",
+                    pedidoId, e.getClass().getSimpleName());
+            return false;
+        }
+
+        if (cobranca.isPresent()) {
+            this.executorTransacional.emTransacaoSemRetorno(() -> this.registrarCobrancaEncontrada(pedidoId, cobranca.get()));
+            return false;
+        }
+
+        SolicitacaoEmail email = this.executorTransacional.emTransacao(() -> this.cancelarPorFaltaDeCobranca(pedidoId));
+        if (email == null) {
+            return false;
+        }
+        this.enviarEmailDoPedido(pedidoId, email);
+        return true;
+    }
+
+    private boolean continuaSemCobranca(Pedido pedido) {
+        return pedido.getStatus() == StatusEnum.AGUARDANDO_PAGAMENTO
+                && pedido.getPagamento() != null
+                && pedido.getPagamento().getIdCobranca() == null;
+    }
+
+    /** A cobrança existe no fornecedor: guarda o id e deixa o evento de pagamento decidir. */
+    private void registrarCobrancaEncontrada(Long pedidoId, String idCobranca) {
+        Pedido pedido = this.findById(pedidoId);
+        if (!this.continuaSemCobranca(pedido)) {
+            log.info("[EXPIRACAO-PEDIDO] Pedido ID={} já foi resolvido (status={}); nada a gravar", pedidoId, pedido.getStatus());
+            return;
+        }
+        pedido.getPagamento().setIdCobranca(idCobranca);
+        this.repository.update(pedido);
+        log.info("[EXPIRACAO-PEDIDO] Cobrança do pedido ID={} encontrada no fornecedor; aguardando o evento", pedidoId);
+    }
+
+    /** Nenhuma cobrança foi criada: cancela, devolve estoque e cupom e monta o e-mail ao cliente. */
+    private SolicitacaoEmail cancelarPorFaltaDeCobranca(Long pedidoId) {
+        Pedido pedido = this.findById(pedidoId);
+        if (!this.continuaSemCobranca(pedido)) {
+            log.info("[EXPIRACAO-PEDIDO] Pedido ID={} já foi resolvido (status={}); não será cancelado", pedidoId, pedido.getStatus());
+            return null;
+        }
+        log.info("[EXPIRACAO-PEDIDO] Cancelando pedido ID={}: cobrança do cartão nunca foi criada", pedidoId);
+        this.devolverReservas(pedido);
+        pedido.setStatus(StatusEnum.CANCELADO);
+        pedido.getPagamento().setStatus(StatusPagamentoEnum.CANCELADO);
+        this.repository.update(pedido);
+        return this.emailDeCancelamento(pedido, MOTIVO_CANCELAMENTO_SEM_CONFIRMACAO, null);
+    }
 
     private static final Set<StatusEnum> ANTES_DA_POSTAGEM = EnumSet.of(StatusEnum.PREPARANDO_ENVIO,
             StatusEnum.AGUARDANDO_GERACAO_ETIQUETA, StatusEnum.AGUARDANDO_POSTAGEM);

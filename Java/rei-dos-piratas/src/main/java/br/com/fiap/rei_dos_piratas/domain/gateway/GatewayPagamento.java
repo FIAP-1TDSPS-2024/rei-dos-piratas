@@ -28,4 +28,10 @@ public interface GatewayPagamento {
 
     /** Cancela uma cobrança ainda não paga (não devolve valores já pagos). */
     void cancelarCobranca(String idCobranca);
+
+    /**
+     * Procura a cobrança criada para o pedido (pela referência do pedido enviada na criação) e devolve o id dela.
+     * Cobrança removida não conta. Sem resposta do fornecedor: {@code CobrancaSemRespostaException}.
+     */
+    java.util.Optional<String> buscarCobrancaDoPedido(Long pedidoId);
 }

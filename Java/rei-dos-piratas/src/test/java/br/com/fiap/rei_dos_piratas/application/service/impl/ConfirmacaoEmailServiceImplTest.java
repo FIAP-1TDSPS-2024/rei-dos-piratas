@@ -93,6 +93,100 @@ class ConfirmacaoEmailServiceImplTest {
         return logs.list.stream().map(ILoggingEvent::getFormattedMessage).reduce("", (a, b) -> a + "\n" + b);
     }
 
+    // --- expiração de cadastros pendentes ---
+
+    private static final LocalDate LIMITE_CADASTRO = LocalDate.of(2026, 12, 1);
+
+    private Cliente clientePendente(long id) {
+        Cliente cliente = cliente();
+        cliente.setId(id);
+        when(clientes.findById(id)).thenReturn(cliente);
+        return cliente;
+    }
+
+    @Test
+    void expirarCadastrosPendentesApagaOsCadastrosNuncaConfirmados() {
+        clientePendente(1L);
+        clientePendente(2L);
+        when(clientes.findPendentesCadastradosAntes(LIMITE_CADASTRO)).thenReturn(List.of(1L, 2L));
+        when(clientes.excluirCadastroPendente(any())).thenReturn(true);
+
+        int apagados = service.expirarCadastrosPendentes(LIMITE_CADASTRO);
+
+        assertThat(apagados).isEqualTo(2);
+        verify(clientes).excluirCadastroPendente(1L);
+        verify(clientes).excluirCadastroPendente(2L);
+    }
+
+    @Test
+    void expirarCadastrosPendentesApagaDentroDeTransacao() {
+        clientePendente(1L);
+        when(clientes.findPendentesCadastradosAntes(LIMITE_CADASTRO)).thenReturn(List.of(1L));
+        when(clientes.excluirCadastroPendente(1L)).thenAnswer(inv -> {
+            assertThat(executor.emTransacao).isTrue();
+            return true;
+        });
+
+        service.expirarCadastrosPendentes(LIMITE_CADASTRO);
+
+        verify(clientes).excluirCadastroPendente(1L);
+    }
+
+    @Test
+    void expirarCadastrosPendentesNaoApagaQuemConfirmouNoMeioDoCaminho() {
+        Cliente cliente = clientePendente(1L);
+        cliente.setEmailConfirmadoEm(AGORA);
+        when(clientes.findPendentesCadastradosAntes(LIMITE_CADASTRO)).thenReturn(List.of(1L));
+
+        int apagados = service.expirarCadastrosPendentes(LIMITE_CADASTRO);
+
+        assertThat(apagados).isZero();
+        verify(clientes, never()).excluirCadastroPendente(any());
+    }
+
+    @Test
+    void expirarCadastrosPendentesNaoContaCadastroQueORepositorioRecusou() {
+        clientePendente(1L);
+        when(clientes.findPendentesCadastradosAntes(LIMITE_CADASTRO)).thenReturn(List.of(1L));
+        when(clientes.excluirCadastroPendente(1L)).thenReturn(false);
+
+        assertThat(service.expirarCadastrosPendentes(LIMITE_CADASTRO)).isZero();
+    }
+
+    @Test
+    void expirarCadastrosPendentesFalhaEmUmNaoImpedeOsOutros() {
+        clientePendente(1L);
+        clientePendente(2L);
+        when(clientes.findPendentesCadastradosAntes(LIMITE_CADASTRO)).thenReturn(List.of(1L, 2L));
+        when(clientes.excluirCadastroPendente(1L)).thenThrow(new RuntimeException("falha no banco"));
+        when(clientes.excluirCadastroPendente(2L)).thenReturn(true);
+
+        int apagados = service.expirarCadastrosPendentes(LIMITE_CADASTRO);
+
+        assertThat(apagados).isEqualTo(1);
+        assertThat(textoDosLogs()).contains("clienteId=1").doesNotContain(EMAIL);
+    }
+
+    @Test
+    void expirarCadastrosPendentesIgnoraClienteQueNaoExisteMais() {
+        when(clientes.findPendentesCadastradosAntes(LIMITE_CADASTRO)).thenReturn(List.of(1L));
+        when(clientes.findById(1L)).thenThrow(new java.util.NoSuchElementException());
+
+        assertThat(service.expirarCadastrosPendentes(LIMITE_CADASTRO)).isZero();
+        verify(clientes, never()).excluirCadastroPendente(any());
+    }
+
+    @Test
+    void expirarCadastrosPendentesNaoLogaOEmail() {
+        clientePendente(1L);
+        when(clientes.findPendentesCadastradosAntes(LIMITE_CADASTRO)).thenReturn(List.of(1L));
+        when(clientes.excluirCadastroPendente(1L)).thenReturn(true);
+
+        service.expirarCadastrosPendentes(LIMITE_CADASTRO);
+
+        assertThat(textoDosLogs()).contains("clienteId=1").doesNotContain(EMAIL);
+    }
+
     // --- cadastro ---
 
     @Test

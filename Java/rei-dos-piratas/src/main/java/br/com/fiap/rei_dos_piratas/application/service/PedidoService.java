@@ -41,4 +41,12 @@ public interface PedidoService {
     /** Estornos do pagamento do pedido (só o dono do pedido ou funcionário). */
     List<Estorno> listarEstornos(Long id);
     void processarEventoCobranca(Long pedidoId, EventoPagamento evento);
+
+    /**
+     * Resolve os pedidos de cartão que ficaram sem cobrança (a criação ficou sem resposta do fornecedor) e cujo
+     * pagamento foi criado antes de {@code limite}: com cobrança no fornecedor, grava o id e o evento decide; sem
+     * cobrança, cancela e devolve as reservas. Fornecedor sem resposta: o pedido fica para a próxima rodada.
+     * Devolve quantos pedidos foram cancelados.
+     */
+    int expirarPedidosDeCartaoSemCobranca(java.time.LocalDateTime limite);
 }

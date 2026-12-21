@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 
 @FeignClient(contextId = "cobranca-app", name = "cobranca-api", configuration = CobrancaFeignConfig.class)
 public interface CobrancaAppClient {
@@ -32,6 +33,9 @@ public interface CobrancaAppClient {
 
     @PostMapping("/v3/payments/{id}/bankSlip/refund")
     EstornoBoletoResponseDto estornarBoleto(@PathVariable("id") String id);
+
+    @GetMapping("/v3/payments")
+    ListaCobrancasResponseDto listarCobrancasPorReferencia(@RequestParam("externalReference") String externalReference);
 
     @DeleteMapping("/v3/payments/{id}")
     void excluirCobranca(@PathVariable("id") String id);

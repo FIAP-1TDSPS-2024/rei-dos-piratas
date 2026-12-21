@@ -2747,4 +2747,175 @@ class PedidoServiceImplTest {
 
         verify(cupomPedidoService).liberarUso(10L);
     }
+
+    // ---- Expiração de pedidos de cartão sem cobrança ----
+
+    private static final java.time.LocalDateTime LIMITE_EXPIRACAO = java.time.LocalDateTime.of(2026, 12, 21, 12, 0);
+
+    /** Pedido de cartão aguardando pagamento cuja cobrança ficou sem resposta (sem id de cobrança). */
+    private Pedido pedidoDeCartaoSemCobranca(int estoqueProduto) {
+        Pedido pedido = pedidoDeCartaoAguardandoPagamento(1L, estoqueProduto, 2);
+        pedido.getPagamento().setIdCobranca(null);
+        when(pedidoRepository.findCartaoSemCobrancaCriadosAntes(LIMITE_EXPIRACAO)).thenReturn(List.of(1L));
+        when(pedidoRepository.findById(1L)).thenReturn(pedido);
+        when(pedidoRepository.update(any(Pedido.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        return pedido;
+    }
+
+    @Test
+    void expirarPedidosDeCartao_SemCobrancaNoFornecedorCancelaEDevolveAsReservas() {
+        Pedido pedido = pedidoDeCartaoSemCobranca(8);
+        Produto produto = pedido.getProdutosAdicionados().getFirst().getProduto();
+        when(gatewayPagamento.buscarCobrancaDoPedido(1L)).thenReturn(Optional.empty());
+
+        int cancelados = pedidoService.expirarPedidosDeCartaoSemCobranca(LIMITE_EXPIRACAO);
+
+        assertThat(cancelados).isEqualTo(1);
+        Pedido gravado = ultimoPedidoGravado();
+        assertThat(gravado.getStatus()).isEqualTo(StatusEnum.CANCELADO);
+        assertThat(gravado.getPagamento().getStatus()).isEqualTo(StatusPagamentoEnum.CANCELADO);
+        assertThat(produto.getEstoque()).isEqualTo(10);
+        verify(cupomPedidoService).liberarUso(1L);
+    }
+
+    @Test
+    void expirarPedidosDeCartao_ConsultaOFornecedorForaDaTransacao() {
+        pedidoDeCartaoSemCobranca(8);
+        when(gatewayPagamento.buscarCobrancaDoPedido(1L)).thenAnswer(inv -> {
+            assertThat(executor.dentroDeTransacao).isFalse();
+            return Optional.empty();
+        });
+
+        pedidoService.expirarPedidosDeCartaoSemCobranca(LIMITE_EXPIRACAO);
+
+        verify(gatewayPagamento).buscarCobrancaDoPedido(1L);
+    }
+
+    @Test
+    void expirarPedidosDeCartao_CanceladoEnviaEmailComOMotivoDepoisDaTransacao() {
+        Pedido pedido = pedidoDeCartaoSemCobranca(8);
+        when(gatewayPagamento.buscarCobrancaDoPedido(1L)).thenReturn(Optional.empty());
+        doAnswer(inv -> {
+            assertThat(executor.dentroDeTransacao).isFalse();
+            return null;
+        }).when(emailService).enviar(any());
+
+        pedidoService.expirarPedidosDeCartaoSemCobranca(LIMITE_EXPIRACAO);
+
+        SolicitacaoEmail email = emailEnviado();
+        assertThat(email.destinatario()).isSameAs(pedido.getCliente());
+        assertThat(email.tipo()).isEqualTo(TipoEmailEnum.CANCELAMENTO_PEDIDO);
+        assertThat(email.variaveis()).containsEntry("motivo",
+                "Não conseguimos confirmar o pagamento com a operadora do cartão.");
+    }
+
+    @Test
+    void expirarPedidosDeCartao_FalhaNoEmailNaoDesfazOCancelamento() {
+        pedidoDeCartaoSemCobranca(8);
+        when(gatewayPagamento.buscarCobrancaDoPedido(1L)).thenReturn(Optional.empty());
+        doThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.EnvioEmailException("smtp fora"))
+                .when(emailService).enviar(any());
+
+        int cancelados = pedidoService.expirarPedidosDeCartaoSemCobranca(LIMITE_EXPIRACAO);
+
+        assertThat(cancelados).isEqualTo(1);
+        assertThat(ultimoPedidoGravado().getStatus()).isEqualTo(StatusEnum.CANCELADO);
+    }
+
+    @Test
+    void expirarPedidosDeCartao_CobrancaEncontradaGravaOIdEMantemPendente() {
+        Pedido pedido = pedidoDeCartaoSemCobranca(8);
+        Produto produto = pedido.getProdutosAdicionados().getFirst().getProduto();
+        when(gatewayPagamento.buscarCobrancaDoPedido(1L)).thenReturn(Optional.of("pay_achada"));
+
+        int cancelados = pedidoService.expirarPedidosDeCartaoSemCobranca(LIMITE_EXPIRACAO);
+
+        assertThat(cancelados).isZero();
+        Pedido gravado = ultimoPedidoGravado();
+        assertThat(gravado.getStatus()).isEqualTo(StatusEnum.AGUARDANDO_PAGAMENTO);
+        assertThat(gravado.getPagamento().getIdCobranca()).isEqualTo("pay_achada");
+        assertThat(gravado.getPagamento().getStatus()).isEqualTo(StatusPagamentoEnum.PENDENTE);
+        assertThat(produto.getEstoque()).isEqualTo(8);
+        verify(emailService, never()).enviar(any());
+    }
+
+    @Test
+    void expirarPedidosDeCartao_FornecedorSemRespostaNaoMexeNoPedido() {
+        pedidoDeCartaoSemCobranca(8);
+        when(gatewayPagamento.buscarCobrancaDoPedido(1L))
+                .thenThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.CobrancaSemRespostaException("sem resposta"));
+
+        int cancelados = pedidoService.expirarPedidosDeCartaoSemCobranca(LIMITE_EXPIRACAO);
+
+        assertThat(cancelados).isZero();
+        verify(pedidoRepository, never()).update(any());
+    }
+
+    @Test
+    void expirarPedidosDeCartao_ErroNoFornecedorNaoMexeNoPedido() {
+        pedidoDeCartaoSemCobranca(8);
+        when(gatewayPagamento.buscarCobrancaDoPedido(1L)).thenThrow(new ApiExternaException("erro 500"));
+
+        int cancelados = pedidoService.expirarPedidosDeCartaoSemCobranca(LIMITE_EXPIRACAO);
+
+        assertThat(cancelados).isZero();
+        verify(pedidoRepository, never()).update(any());
+    }
+
+    @Test
+    void expirarPedidosDeCartao_FalhaEmUmPedidoNaoImpedeOsOutros() {
+        Pedido segundo = pedidoDeCartaoAguardandoPagamento(2L, 8, 2);
+        segundo.getPagamento().setIdCobranca(null);
+        pedidoDeCartaoSemCobranca(8);
+        when(pedidoRepository.findCartaoSemCobrancaCriadosAntes(LIMITE_EXPIRACAO)).thenReturn(List.of(1L, 2L));
+        when(pedidoRepository.findById(2L)).thenReturn(segundo);
+        when(gatewayPagamento.buscarCobrancaDoPedido(1L)).thenThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.CobrancaSemRespostaException("sem resposta"));
+        when(gatewayPagamento.buscarCobrancaDoPedido(2L)).thenReturn(Optional.empty());
+
+        int cancelados = pedidoService.expirarPedidosDeCartaoSemCobranca(LIMITE_EXPIRACAO);
+
+        assertThat(cancelados).isEqualTo(1);
+        assertThat(segundo.getStatus()).isEqualTo(StatusEnum.CANCELADO);
+    }
+
+    @Test
+    void expirarPedidosDeCartao_PedidoPagoNoMeioDoCaminhoNaoECancelado() {
+        Pedido pedido = pedidoDeCartaoSemCobranca(8);
+        when(gatewayPagamento.buscarCobrancaDoPedido(1L)).thenAnswer(inv -> {
+            // o evento de pagamento chega enquanto o fornecedor é consultado
+            pedido.setStatus(StatusEnum.PREPARANDO_ENVIO);
+            pedido.getPagamento().setIdCobranca("pay_evento");
+            return Optional.empty();
+        });
+
+        int cancelados = pedidoService.expirarPedidosDeCartaoSemCobranca(LIMITE_EXPIRACAO);
+
+        assertThat(cancelados).isZero();
+        assertThat(pedido.getStatus()).isEqualTo(StatusEnum.PREPARANDO_ENVIO);
+        verify(pedidoRepository, never()).update(any());
+        verify(cupomPedidoService, never()).liberarUso(any());
+    }
+
+    @Test
+    void expirarPedidosDeCartao_CobrancaJaGravadaPeloEventoNaoETrocada() {
+        Pedido pedido = pedidoDeCartaoSemCobranca(8);
+        when(gatewayPagamento.buscarCobrancaDoPedido(1L)).thenAnswer(inv -> {
+            pedido.getPagamento().setIdCobranca("pay_evento");
+            return Optional.of("pay_achada");
+        });
+
+        pedidoService.expirarPedidosDeCartaoSemCobranca(LIMITE_EXPIRACAO);
+
+        assertThat(pedido.getPagamento().getIdCobranca()).isEqualTo("pay_evento");
+        verify(pedidoRepository, never()).update(any());
+    }
+
+    @Test
+    void expirarPedidosDeCartao_SemPedidosPresosNaoConsultaOFornecedor() {
+        when(pedidoRepository.findCartaoSemCobrancaCriadosAntes(LIMITE_EXPIRACAO)).thenReturn(List.of());
+
+        assertThat(pedidoService.expirarPedidosDeCartaoSemCobranca(LIMITE_EXPIRACAO)).isZero();
+
+        verify(gatewayPagamento, never()).buscarCobrancaDoPedido(any());
+    }
 }

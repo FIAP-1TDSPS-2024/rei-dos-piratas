@@ -139,6 +139,25 @@ public class GatewayPagamentoAsaas implements GatewayPagamento {
     }
 
     @Override
+    public java.util.Optional<String> buscarCobrancaDoPedido(Long pedidoId) {
+        try {
+            ListaCobrancasResponseDto resposta = this.api.listarCobrancasPorReferencia(String.valueOf(pedidoId));
+            java.util.Optional<String> id = resposta == null || resposta.data() == null
+                    ? java.util.Optional.empty()
+                    : resposta.data().stream()
+                            .filter(item -> !Boolean.TRUE.equals(item.deleted()))
+                            .map(ListaCobrancasResponseDto.Item::id)
+                            .filter(java.util.Objects::nonNull)
+                            .findFirst();
+            log.info("[ASAAS] Busca da cobrança do pedido {}: {}", pedidoId, id.isPresent() ? "encontrada" : "nenhuma");
+            return id;
+        } catch (RetryableException e) {
+            log.error("[ASAAS] Sem resposta ao buscar a cobrança do pedido {}: {}", pedidoId, e.getMessage());
+            throw new CobrancaSemRespostaException("O provedor de pagamento não respondeu à consulta da cobrança.");
+        }
+    }
+
+    @Override
     public QrCodePix obterQrCodePix(String idCobranca) {
         PixQrCodeResponseDto resposta = this.api.obterQrCodePix(idCobranca);
         return new QrCodePix(resposta.success(), resposta.encodedImage(), resposta.payload(),

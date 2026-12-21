@@ -14,6 +14,7 @@ import br.com.fiap.rei_dos_piratas.domain.exceptions.TokenInvalidoException;
 import br.com.fiap.rei_dos_piratas.domain.gateway.ExecutorTransacional;
 import br.com.fiap.rei_dos_piratas.domain.repository.ClienteRepository;
 import br.com.fiap.rei_dos_piratas.domain.repository.TokenUsuarioRepository;
+import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 
 import java.time.Clock;
@@ -51,6 +52,42 @@ public class ConfirmacaoEmailServiceImpl implements ConfirmacaoEmailService {
         this.clock = clock;
         String base = urlLoja.endsWith("/") ? urlLoja.substring(0, urlLoja.length() - 1) : urlLoja;
         this.urlConfirmacao = base + "/web/cadastro/confirmar?token=";
+    }
+
+    @Override
+    public int expirarCadastrosPendentes(java.time.LocalDate limite) {
+        List<Long> ids = clientes.findPendentesCadastradosAntes(limite);
+        if (ids.isEmpty()) {
+            return 0;
+        }
+        log.info("[CONFIRMACAO-EMAIL] {} cadastro(s) pendente(s) para expirar", ids.size());
+        int apagados = 0;
+        for (Long clienteId : ids) {
+            try {
+                if (Boolean.TRUE.equals(executor.emTransacao(() -> excluirSeAindaPendente(clienteId)))) {
+                    apagados++;
+                    log.info("[CONFIRMACAO-EMAIL] Cadastro pendente apagado - clienteId={}", clienteId);
+                }
+            } catch (RuntimeException e) {
+                log.error("[CONFIRMACAO-EMAIL] Falha ao apagar cadastro pendente - clienteId={}, erro={}",
+                        clienteId, e.getClass().getSimpleName());
+            }
+        }
+        return apagados;
+    }
+
+    private boolean excluirSeAindaPendente(Long clienteId) {
+        Cliente cliente;
+        try {
+            cliente = clientes.findById(clienteId);
+        } catch (java.util.NoSuchElementException e) {
+            return false;
+        }
+        if (cliente.getEmailConfirmadoEm() != null) {
+            log.info("[CONFIRMACAO-EMAIL] Cadastro confirmado antes da expiracao - clienteId={}", clienteId);
+            return false;
+        }
+        return clientes.excluirCadastroPendente(clienteId);
     }
 
     @Override

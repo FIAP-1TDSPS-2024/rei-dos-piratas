@@ -19,4 +19,10 @@ public interface ConfirmacaoEmailService {
      * ja confirmado, conta excluida ou pedido a menos de um minuto do ultimo link sao ignorados.
      */
     void reenviar(String email);
+
+    /**
+     * Apaga os cadastros com e-mail nunca confirmado feitos antes de {@code limite}, liberando e-mail, CPF e
+     * username. Cada cadastro numa transação própria; falha em um não impede os outros. Devolve quantos apagou.
+     */
+    int expirarCadastrosPendentes(java.time.LocalDate limite);
 }

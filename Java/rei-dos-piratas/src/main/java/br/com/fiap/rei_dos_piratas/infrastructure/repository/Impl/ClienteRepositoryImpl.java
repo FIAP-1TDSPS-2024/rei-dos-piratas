@@ -124,6 +124,34 @@ public class ClienteRepositoryImpl implements ClienteRepository {
     }
 
     @Override
+    public java.util.List<Long> findPendentesCadastradosAntes(java.time.LocalDate limite) {
+        return this.repository.findIdsPendentesCadastradosAntes(limite);
+    }
+
+    @Override
+    public boolean excluirCadastroPendente(Long id) {
+        Optional<JpaClienteEntity> encontrado = this.repository.findById(id);
+        if (encontrado.isEmpty() || encontrado.get().getEmailConfirmadoEm() != null) {
+            return false;
+        }
+        if (this.repository.contarVinculos(id) > 0) {
+            log.warn("[REPO-CLIENTE] Cadastro pendente ID={} tem registros ligados; não será apagado", id);
+            return false;
+        }
+        Long carrinhoId = encontrado.get().getCarrinho() == null ? null : encontrado.get().getCarrinho().getId();
+        this.repository.apagarTokens(id);
+        this.repository.apagarEmails(id);
+        this.repository.apagarSessoes(id);
+        this.repository.apagarCliente(id);
+        if (carrinhoId != null) {
+            this.repository.apagarItensDoCarrinho(carrinhoId);
+            this.repository.apagarCarrinho(carrinhoId);
+        }
+        log.info("[REPO-CLIENTE] Cadastro pendente ID={} apagado", id);
+        return true;
+    }
+
+    @Override
     public void delete(Long id) {
         log.info("[REPO-CLIENTE] Desativando cliente ID={}", id);
         Optional<JpaClienteEntity> clienteExistenteOpt = this.repository.findById(id);

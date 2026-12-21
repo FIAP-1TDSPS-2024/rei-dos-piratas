@@ -18,6 +18,12 @@ public interface PedidoRepository {
 
     /** Pedidos do cliente que não foram cancelados (para as regras de cupom, ex.: primeiro pedido). */
     long contarPedidosNaoCancelados(Long clienteId);
+
+    /**
+     * Ids dos pedidos de cartão aguardando pagamento cujo pagamento não tem cobrança e foi criado antes de
+     * {@code limite} (a criação da cobrança ficou sem resposta do fornecedor). Em ordem de id.
+     */
+    List<Long> findCartaoSemCobrancaCriadosAntes(java.time.LocalDateTime limite);
     Pedido create(Pedido pedido);
     Pedido update(Pedido pedido);
     Optional<Pedido> findByPedidoFrete(UUID uuid);

@@ -35,5 +35,10 @@ public interface JpaPedidoEntityRepository extends JpaRepository<JpaPedidoEntity
     @Query("UPDATE JpaPedidoEntity p SET p.status = :newStatus WHERE p.id IN :ids")
     void updateStatusBatch(@Param("ids") List<Long> ids, @Param("newStatus") StatusEnum newStatus);
 
+    @Query("SELECT pg.pedido.id FROM JpaPagamentoEntity pg WHERE pg.tipo = :tipo AND pg.idCobranca IS NULL "
+            + "AND pg.dataCriacao < :limite AND pg.pedido.status = :status ORDER BY pg.pedido.id")
+    List<Long> findIdsSemCobranca(@Param("tipo") br.com.fiap.rei_dos_piratas.domain.Enum.TipoPagamentoEnum tipo,
+            @Param("status") StatusEnum status, @Param("limite") java.time.LocalDateTime limite);
+
     long countByCliente_IdAndStatusNot(Long clienteId, br.com.fiap.rei_dos_piratas.domain.Enum.StatusEnum status);
 }
