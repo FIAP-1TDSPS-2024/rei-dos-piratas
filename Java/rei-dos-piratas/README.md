@@ -212,10 +212,11 @@ Cupons de desconto nos itens ou no frete, com condições por produto, pedido e 
 | Método | Endpoint | Descrição |
 |---|---|---|
 | GET | `/carrinho` | Mostra o carrinho do cliente logado |
-| PUT | `/carrinho/adicionar` | Adiciona um item (`produto_id`, `quantidade`) |
-| PUT | `/carrinho/remover` | Remove um item |
+| PUT | `/carrinho/adicionar` | Adiciona um item (`produto_id`, `quantidade`); soma na linha do produto. A quantidade final (já no carrinho + nova) não pode passar do estoque (`400`) |
+| PUT | `/carrinho/quantidade` | Troca a quantidade de um item que já está no carrinho (`produto_id`, `quantidade`); `0` tira o item. Aumentar exige produto ativo e estoque; diminuir sempre funciona |
+| PUT | `/carrinho/remover` | Remove unidades de um item |
 | PUT | `/carrinho/limpar` | Esvazia o carrinho |
-| PUT | `/carrinho/finalizar` | Gera o pedido a partir do carrinho (`frete_service_id`, `endereco_entrega_id`, `tipo_pagamento`). Cartão ainda não é aceito aqui: use o `POST /pedidos` |
+| PUT | `/carrinho/finalizar` | Gera o pedido a partir do carrinho. Corpo JSON: `frete_service_id`, `endereco_entrega_id`, `tipo_pagamento` e `codigo_cupom` (opcional). Cartão ainda não é aceito aqui: use o `POST /pedidos` |
 
 Todas as rotas exigem `ENDERECO_MANAGE`.
 

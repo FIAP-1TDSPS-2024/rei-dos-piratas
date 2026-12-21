@@ -271,4 +271,59 @@ class CarrinhoRestControllerTest {
                 .andExpect(jsonPath("$.status", is("AGUARDANDO_PAGAMENTO")))
                 .andExpect(jsonPath("$.produtos_adicionados", hasSize(1)));
     }
+
+    @Test
+    void alterarQuantidadeDeveRepassarProdutoEQuantidadeDoCorpo() throws Exception {
+        when(this.carrinhoController.alterarQuantidade(any())).thenReturn(new CarrinhoOutDto(1L, new ArrayList<>()));
+
+        this.mockMvc.perform(put("/carrinho/quantidade")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"produto_id\": 7, \"quantidade\": 0}")
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user("joao").roles("CLIENT")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id", is(1)));
+
+        org.mockito.Mockito.verify(this.carrinhoController).alterarQuantidade(
+                new br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.QuantidadeCarrinhoInDto(7L, 0));
+    }
+
+    @Test
+    void alterarQuantidadeRecusaQuantidadeNegativa() throws Exception {
+        this.mockMvc.perform(put("/carrinho/quantidade")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"produto_id\": 7, \"quantidade\": -1}")
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user("joao").roles("CLIENT")))
+                .andExpect(status().isBadRequest());
+
+        org.mockito.Mockito.verify(this.carrinhoController, org.mockito.Mockito.never()).alterarQuantidade(any());
+    }
+
+    @Test
+    void finalizarCompraDeveLerOCorpoJsonComOCupom() throws Exception {
+        when(this.carrinhoController.finalizarCompra(any(PedidoCarrinhoInDto.class))).thenReturn(null);
+
+        this.mockMvc.perform(put("/carrinho/finalizar")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"frete_service_id\": 3, \"endereco_entrega_id\": 1, \"tipo_pagamento\": \"PIX\", \"codigo_cupom\": \"PIRATA10\"}")
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user("joao").roles("CLIENT")))
+                .andExpect(status().isOk());
+
+        org.mockito.Mockito.verify(this.carrinhoController).finalizarCompra(new PedidoCarrinhoInDto(3L, 1L,
+                br.com.fiap.rei_dos_piratas.domain.Enum.TipoPagamentoEnum.PIX, "PIRATA10"));
+    }
+
+    @Test
+    void finalizarCompraRecusaCorpoSemEndereco() throws Exception {
+        this.mockMvc.perform(put("/carrinho/finalizar")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"frete_service_id\": 3, \"tipo_pagamento\": \"PIX\"}")
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user("joao").roles("CLIENT")))
+                .andExpect(status().isBadRequest());
+
+        org.mockito.Mockito.verify(this.carrinhoController, org.mockito.Mockito.never()).finalizarCompra(any());
+    }
 }

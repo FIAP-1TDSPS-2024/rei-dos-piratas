@@ -11,5 +11,11 @@ public interface CarrinhoService {
     Carrinho removerProduto(ItemProdutoPedido itemProdutoPedido);
     Carrinho limparCarrinho();
     Carrinho visualizarCarrinho();
+    /** Troca a quantidade de um produto que já está no carrinho do cliente logado; zero tira o item. */
+    Carrinho alterarQuantidade(Long produtoId, int quantidade);
+    Pedido finalizarCompra(Endereco enderecoEntrega, Long freteServiceId, TipoPagamentoEnum tipoPagamento,
+                           String codigoCupom);
+
+    /** Sem cupom. */
     Pedido finalizarCompra(Endereco enderecoEntrega, Long freteServiceId, TipoPagamentoEnum tipoPagamento);
 }

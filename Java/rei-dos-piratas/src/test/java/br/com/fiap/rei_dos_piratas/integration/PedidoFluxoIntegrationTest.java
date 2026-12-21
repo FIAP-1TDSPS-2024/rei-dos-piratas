@@ -414,6 +414,32 @@ class PedidoFluxoIntegrationTest {
     }
 
     @Test
+    void carrinhoDeveGuardarAQuantidadeAdicionadaEmUmaLinhaSo() {
+        Produto produto = banco(() -> produtos.findById(9601L));
+
+        carrinhos.adicionarProduto(new ItemProdutoPedido(produto, 2));
+        carrinhos.adicionarProduto(new ItemProdutoPedido(produto, 3));
+
+        var itens = carrinhos.visualizarCarrinho().getProdutosAdicionados();
+        assertThat(itens).hasSize(1);
+        assertThat(itens.get(0).getQuantidade()).isEqualTo(5);
+        assertThat(((Number)valor("SELECT COUNT(*) FROM CARRINHO_PRODUTO WHERE carrinho_id=9601")).intValue()).isEqualTo(1);
+        assertThat(((Number)valor("SELECT quantidade FROM CARRINHO_PRODUTO WHERE carrinho_id=9601")).intValue()).isEqualTo(5);
+    }
+
+    @Test
+    void carrinhoDeveTrocarAQuantidadeETirarOItemComZero() {
+        Produto produto = banco(() -> produtos.findById(9601L));
+        carrinhos.adicionarProduto(new ItemProdutoPedido(produto, 3));
+
+        carrinhos.alterarQuantidade(9601L, 1);
+        assertThat(((Number)valor("SELECT quantidade FROM CARRINHO_PRODUTO WHERE carrinho_id=9601")).intValue()).isEqualTo(1);
+
+        carrinhos.alterarQuantidade(9601L, 0);
+        assertThat(((Number)valor("SELECT COUNT(*) FROM CARRINHO_PRODUTO WHERE carrinho_id=9601")).intValue()).isZero();
+    }
+
+    @Test
     void carrinhoFinalizaCompraPreservaItensELimpaCarrinho() {
         Produto produto = banco(() -> produtos.findById(9601L));
         carrinhos.adicionarProduto(new ItemProdutoPedido(produto,3));

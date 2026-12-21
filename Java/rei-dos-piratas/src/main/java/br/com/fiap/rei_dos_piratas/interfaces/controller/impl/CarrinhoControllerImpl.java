@@ -47,6 +47,12 @@ public class CarrinhoControllerImpl implements CarrinhoController {
     }
 
     @Override
+    public CarrinhoOutDto alterarQuantidade(br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.QuantidadeCarrinhoInDto quantidade) {
+        Carrinho carrinho = this.service.alterarQuantidade(quantidade.produtoId(), quantidade.quantidade());
+        return CarrinhoDtoMapper.toDto(carrinho);
+    }
+
+    @Override
     public CarrinhoOutDto limparCarrinho() {
         Carrinho carrinho = this.service.limparCarrinho();
         return CarrinhoDtoMapper.toDto(carrinho);
@@ -63,7 +69,8 @@ public class CarrinhoControllerImpl implements CarrinhoController {
 
         Endereco enderecoEntrega = this.enderecoService.findById(pedidoDto.EnderecoEntregaId());
 
-        Pedido pedido = this.service.finalizarCompra(enderecoEntrega, pedidoDto.freteServiceId(), pedidoDto.tipoPagamento());
+        Pedido pedido = this.service.finalizarCompra(enderecoEntrega, pedidoDto.freteServiceId(), pedidoDto.tipoPagamento(),
+                pedidoDto.codigoCupom());
         return PedidoDtoMapper.toDto(pedido);
     }
 }

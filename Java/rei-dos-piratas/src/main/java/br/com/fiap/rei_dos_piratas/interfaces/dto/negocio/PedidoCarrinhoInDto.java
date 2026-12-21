@@ -9,4 +9,11 @@ public record PedidoCarrinhoInDto(
         @NotNull
         Long EnderecoEntregaId,
         @NotNull
-        TipoPagamentoEnum tipoPagamento) {}
+        TipoPagamentoEnum tipoPagamento,
+        // Cupom opcional; o pedido confere e aplica
+        String codigoCupom) {
+
+    public PedidoCarrinhoInDto(Long freteServiceId, Long enderecoEntregaId, TipoPagamentoEnum tipoPagamento) {
+        this(freteServiceId, enderecoEntregaId, tipoPagamento, null);
+    }
+}

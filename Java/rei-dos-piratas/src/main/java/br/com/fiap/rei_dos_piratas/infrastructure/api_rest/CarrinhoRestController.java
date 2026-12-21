@@ -47,6 +47,19 @@ public class CarrinhoRestController {
         return ResponseEntity.ok(carrinho);
     }
 
+    @Operation(summary = "Alterar a quantidade de um produto do carrinho",
+            description = "Troca a quantidade (não soma) de um produto que já está no carrinho; zero tira o item. "
+                    + "Aumentar exige produto disponível e estoque suficiente")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Quantidade alterada"),
+            @ApiResponse(responseCode = "400", description = "Dados inválidos, produto fora do carrinho ou estoque insuficiente")
+    })
+    @PutMapping("/quantidade")
+    public ResponseEntity<CarrinhoOutDto> alterarQuantidade(
+            @Valid @RequestBody br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.QuantidadeCarrinhoInDto quantidade) {
+        return ResponseEntity.ok(this.controller.alterarQuantidade(quantidade));
+    }
+
     @Operation(summary = "Limpar carrinho", description = "Remove todos os itens do carrinho")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Carrinho limpo")
@@ -68,13 +81,14 @@ public class CarrinhoRestController {
         return ResponseEntity.ok(carrinho);
     }
 
-    @Operation(summary = "Finalizar compra", description = "Cria pedido com os itens do carrinho e limpa o carrinho")
+    @Operation(summary = "Finalizar compra",
+            description = "Cria pedido com os itens do carrinho e limpa o carrinho; codigo_cupom é opcional")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Pedido criado"),
             @ApiResponse(responseCode = "400", description = "Dados inválidos")
     })
     @PutMapping("/finalizar")
-    public ResponseEntity<PedidoOutDto> finalizarCompra(PedidoCarrinhoInDto pedidoDto) {
+    public ResponseEntity<PedidoOutDto> finalizarCompra(@Valid @RequestBody PedidoCarrinhoInDto pedidoDto) {
         PedidoOutDto pedido = this.controller.finalizarCompra(pedidoDto);
         return ResponseEntity.ok(pedido);
     }

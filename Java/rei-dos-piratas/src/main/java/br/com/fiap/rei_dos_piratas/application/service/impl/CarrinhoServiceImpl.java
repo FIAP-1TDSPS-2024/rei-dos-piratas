@@ -7,7 +7,6 @@ import br.com.fiap.rei_dos_piratas.application.service.ProdutoService;
 import br.com.fiap.rei_dos_piratas.application.service.UsuarioAtualService;
 import br.com.fiap.rei_dos_piratas.domain.Enum.TipoPagamentoEnum;
 import br.com.fiap.rei_dos_piratas.domain.entity.*;
-import br.com.fiap.rei_dos_piratas.domain.exceptions.EstoqueInsuficienteException;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException;
 import br.com.fiap.rei_dos_piratas.domain.repository.CarrinhoRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -48,40 +47,12 @@ public class CarrinhoServiceImpl implements CarrinhoService {
         IdentidadeConta usuario = this.usuarioAtual.identidade();
         Cliente cliente = clienteService.findById(usuario.id());
 
-        log.info("[CARRINHO] Cliente ID={} adicionando produto ID={} ('{}') - quantidade: {}",
-                cliente.getId(), produto.getId(), produto.getNome(), itemProdutoPedido.getQuantidade());
-
-        // Verifica o estoque
-        if (produto.getEstoque() < itemProdutoPedido.getQuantidade()) {
-            log.warn("[CARRINHO] Estoque insuficiente para produto ID={} ('{}') - estoque: {}, solicitado: {}",
-                    produto.getId(), produto.getNome(), produto.getEstoque(), itemProdutoPedido.getQuantidade());
-            throw new EstoqueInsuficienteException("Estoque insuficiente! O produto " +
-                    produto.getNome() + " de ID " +
-                    produto.getId() + " tem apenas " +
-                    produto.getEstoque() + " unidades em estoque.");
-        }
+        log.info("[CARRINHO] Cliente ID={} adicionando produto ID={} - quantidade: {}",
+                cliente.getId(), produto.getId(), itemProdutoPedido.getQuantidade());
 
         Carrinho carrinho = cliente.getCarrinho();
-
-        // 1. Busca se o produto já está no carrinho
-        Optional<ItemProdutoCarrinho> itemExistente = carrinho.getProdutosAdicionados()
-                .stream()
-                .filter(item -> item.getProduto().getId().equals(produto.getId()))
-                .findFirst();
-
-        if (itemExistente.isPresent()) {
-            // 2. Se já existe, apenas SOMA a quantidade na mesma linha
-            ItemProdutoCarrinho itemAtual = itemExistente.get();
-            int novaQuantidade = itemAtual.getQuantidade() + itemProdutoPedido.getQuantidade();
-            log.debug("[CARRINHO] Produto ID={} já no carrinho - atualizando quantidade de {} para {}",
-                    produto.getId(), itemAtual.getQuantidade(), novaQuantidade);
-            itemAtual.setQuantidade(novaQuantidade);
-            itemAtual.setPrecoUnitario(produto.getPreco());
-        } else {
-            // 3. Se não existe, cria o item novo
-            log.debug("[CARRINHO] Produto ID={} não encontrado no carrinho - adicionando novo item", produto.getId());
-            carrinho.getProdutosAdicionados().add(new ItemProdutoCarrinho(produto, itemProdutoPedido.getQuantidade()));
-        }
+        // Soma na mesma linha; a quantidade final (já no carrinho + nova) não passa do estoque
+        carrinho.adicionar(produto, itemProdutoPedido.getQuantidade());
 
         Carrinho carrinhoAtualizado = this.repository.update(carrinho);
         log.info("[CARRINHO] Carrinho do cliente ID={} atualizado com sucesso - total de itens: {}",
@@ -163,7 +134,34 @@ public class CarrinhoServiceImpl implements CarrinhoService {
 
     @Transactional
     @Override
+    public Carrinho alterarQuantidade(Long produtoId, int quantidade) {
+        Produto produto = produtoService.findById(produtoId);
+        IdentidadeConta usuario = this.usuarioAtual.identidade();
+        Cliente cliente = clienteService.findById(usuario.id());
+
+        log.info("[CARRINHO] Cliente ID={} alterando a quantidade do produto ID={} para {}",
+                cliente.getId(), produtoId, quantidade);
+
+        Carrinho carrinho = cliente.getCarrinho();
+        carrinho.definirQuantidade(produto, quantidade);
+
+        Carrinho carrinhoAtualizado = this.repository.update(carrinho);
+        log.info("[CARRINHO] Quantidade alterada - carrinho do cliente ID={} com {} item(ns)",
+                cliente.getId(), carrinhoAtualizado.getProdutosAdicionados().size());
+        return carrinhoAtualizado;
+    }
+
+    // Precisa da própria anotação: chamado de fora, o proxy só abre a transação no método de entrada
+    @Transactional
+    @Override
     public Pedido finalizarCompra(Endereco enderecoEntrega, Long freteServiceId, TipoPagamentoEnum tipoPagamento) {
+        return finalizarCompra(enderecoEntrega, freteServiceId, tipoPagamento, null);
+    }
+
+    @Transactional
+    @Override
+    public Pedido finalizarCompra(Endereco enderecoEntrega, Long freteServiceId, TipoPagamentoEnum tipoPagamento,
+                                  String codigoCupom) {
 
         IdentidadeConta usuario = this.usuarioAtual.identidade();
         Cliente cliente = clienteService.findById(usuario.id());
@@ -188,6 +186,8 @@ public class CarrinhoServiceImpl implements CarrinhoService {
                 .collect(Collectors.toList());
 
         Pedido pedido = new Pedido(cliente, enderecoEntrega, produtosAdicionados, freteServiceId, tipoPagamento);
+        // Cupom opcional: o PedidoService confere e aplica (código em branco = sem cupom)
+        pedido.setCodigoCupom(codigoCupom);
         Pedido pedidoFinalizado = this.pedidoService.fazerPedido(pedido);
 
         log.info("[CARRINHO] Compra finalizada com sucesso - pedido ID={} criado para cliente ID={}",

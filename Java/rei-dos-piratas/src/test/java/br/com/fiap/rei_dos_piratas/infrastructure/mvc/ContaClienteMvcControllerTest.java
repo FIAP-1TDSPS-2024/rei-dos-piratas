@@ -1,5 +1,8 @@
 package br.com.fiap.rei_dos_piratas.infrastructure.mvc;
 
+import static org.mockito.Mockito.never;
+import static org.hamcrest.Matchers.matchesPattern;
+import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.QuantidadeCarrinhoInDto;
 import br.com.fiap.rei_dos_piratas.domain.Enum.*;
 import br.com.fiap.rei_dos_piratas.domain.entity.Page;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.EstoqueInsuficienteException;
@@ -618,5 +621,92 @@ class ContaClienteMvcControllerTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(header().string("Location", "/web/conta/pedidos/10"))
                 .andExpect(flash().attribute("errorMessage", "O emissor de nota fiscal não respondeu."));
+    }
+
+    // ---- Quantidade no carrinho (+ / - / campo) ----
+
+    @Test
+    void carrinhoDeveMostrarOsControlesDeQuantidade() throws Exception {
+        mvc.perform(get("/web/conta/carrinho"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("action=\"/web/conta/carrinho/quantidade\"")))
+                .andExpect(content().string(matchesPattern("(?s).*name=\"ajuste\"[^>]*value=\"-1\".*")))
+                .andExpect(content().string(matchesPattern("(?s).*name=\"ajuste\"[^>]*value=\"1\".*")))
+                .andExpect(content().string(matchesPattern("(?s).*name=\"quantidade\"[^>]*value=\"2\".*")))
+                .andExpect(content().string(containsString("/assets/carrinho.js")))
+                .andExpect(content().string(not(containsString("/web/conta/carrinho/remover"))));
+    }
+
+    @Test
+    void botaoMaisFicaDesativadoNoLimiteDoEstoque() throws Exception {
+        when(carrinho.visualizarCarrinho()).thenReturn(new CarrinhoOutDto(1L, List.of(new ItemProdutoOutDto(manga, 10))));
+
+        mvc.perform(get("/web/conta/carrinho"))
+                .andExpect(content().string(matchesPattern("(?s).*data-aumentar[^>]*disabled.*")))
+                .andExpect(content().string(not(matchesPattern("(?s).*data-diminuir[^>]*disabled.*"))));
+    }
+
+    @Test
+    void botaoMenosFicaDesativadoComUmaUnidade() throws Exception {
+        when(carrinho.visualizarCarrinho()).thenReturn(new CarrinhoOutDto(1L, List.of(new ItemProdutoOutDto(manga, 1))));
+
+        mvc.perform(get("/web/conta/carrinho"))
+                .andExpect(content().string(matchesPattern("(?s).*data-diminuir[^>]*disabled.*")))
+                .andExpect(content().string(not(matchesPattern("(?s).*data-aumentar[^>]*disabled.*"))));
+    }
+
+    @Test
+    void definirQuantidadePeloCampoDeveDelegarComAQuantidadeDigitada() throws Exception {
+        mvc.perform(post("/web/conta/carrinho/quantidade").param("produtoId", "7").param("quantidade", "4"))
+                .andExpect(redirectedUrl("/web/conta/carrinho"))
+                .andExpect(flash().attribute("successMessage", "Quantidade atualizada."));
+
+        verify(carrinho).alterarQuantidade(new QuantidadeCarrinhoInDto(7L, 4));
+    }
+
+    @Test
+    void botaoMaisDeveSomarUmAQuantidadeAtual() throws Exception {
+        mvc.perform(post("/web/conta/carrinho/quantidade").param("produtoId", "7").param("quantidade", "2")
+                        .param("ajuste", "1"))
+                .andExpect(redirectedUrl("/web/conta/carrinho"));
+
+        verify(carrinho).alterarQuantidade(new QuantidadeCarrinhoInDto(7L, 3));
+    }
+
+    @Test
+    void botaoMenosDeveTirarUmDaQuantidadeAtual() throws Exception {
+        mvc.perform(post("/web/conta/carrinho/quantidade").param("produtoId", "7").param("quantidade", "2")
+                        .param("ajuste", "-1"))
+                .andExpect(redirectedUrl("/web/conta/carrinho"));
+
+        verify(carrinho).alterarQuantidade(new QuantidadeCarrinhoInDto(7L, 1));
+    }
+
+    @Test
+    void removerItemDeveMandarQuantidadeZero() throws Exception {
+        mvc.perform(post("/web/conta/carrinho/quantidade").param("produtoId", "7").param("quantidade", "0"))
+                .andExpect(redirectedUrl("/web/conta/carrinho"))
+                .andExpect(flash().attribute("successMessage", "Produto removido do carrinho."));
+
+        verify(carrinho).alterarQuantidade(new QuantidadeCarrinhoInDto(7L, 0));
+    }
+
+    @Test
+    void quantidadeNegativaNaoChegaAoServico() throws Exception {
+        mvc.perform(post("/web/conta/carrinho/quantidade").param("produtoId", "7").param("quantidade", "-3"))
+                .andExpect(redirectedUrl("/web/conta/carrinho"))
+                .andExpect(flash().attributeExists("errorMessage"));
+
+        verify(carrinho, never()).alterarQuantidade(any());
+    }
+
+    @Test
+    void quantidadeAcimaDoEstoqueDeveMostrarOErroNoCarrinho() throws Exception {
+        when(carrinho.alterarQuantidade(any())).thenThrow(new EstoqueInsuficienteException("Estoque insuficiente!"));
+
+        mvc.perform(post("/web/conta/carrinho/quantidade").param("produtoId", "7").param("quantidade", "2")
+                        .param("ajuste", "1"))
+                .andExpect(redirectedUrl("/web/conta/carrinho"))
+                .andExpect(flash().attribute("errorMessage", "Estoque insuficiente!"));
     }
 }

@@ -5,6 +5,7 @@ import br.com.fiap.rei_dos_piratas.domain.Enum.StatusEnum;
 import br.com.fiap.rei_dos_piratas.domain.Enum.TipoPagamentoEnum;
 import br.com.fiap.rei_dos_piratas.infrastructure.web.IpDoComprador;
 import br.com.fiap.rei_dos_piratas.interfaces.controller.*;
+import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.QuantidadeCarrinhoInDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.endereco.EnderecoInDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.endereco.EnderecoOutDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.frete.consulta.ConsultaFreteDto;
@@ -73,6 +74,23 @@ public class ContaClienteMvcController {
                           RedirectAttributes redirect) {
         return executar(redirect, CARRINHO, "Produto removido do carrinho.",
                 () -> this.carrinho.removerProduto(new ItemProdutoInDto(produtoId, quantidade)));
+    }
+
+    /**
+     * Troca a quantidade de um item do carrinho. O campo manda a quantidade desejada; os botões − e + mandam
+     * também {@code ajuste} (-1 ou 1), somado à quantidade do campo. Zero tira o item.
+     */
+    @PostMapping("/carrinho/quantidade")
+    public String alterarQuantidade(@RequestParam Long produtoId, @RequestParam int quantidade,
+                                    @RequestParam(defaultValue = "0") int ajuste, RedirectAttributes redirect) {
+        int desejada = quantidade + ajuste;
+        if (desejada < 0) {
+            redirect.addFlashAttribute("errorMessage", "A quantidade não pode ser negativa.");
+            return CARRINHO;
+        }
+        String sucesso = desejada == 0 ? "Produto removido do carrinho." : "Quantidade atualizada.";
+        return executar(redirect, CARRINHO, sucesso,
+                () -> this.carrinho.alterarQuantidade(new QuantidadeCarrinhoInDto(produtoId, desejada)));
     }
 
     // ─── CHECKOUT ────────────────────────────────────────────────────────────

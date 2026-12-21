@@ -8,6 +8,7 @@ import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.PedidoOutDto;
 public interface CarrinhoController {
     CarrinhoOutDto adicionarProduto(ItemProdutoInDto itemProduto);
     CarrinhoOutDto removerProduto(ItemProdutoInDto itemProduto);
+    CarrinhoOutDto alterarQuantidade(br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.QuantidadeCarrinhoInDto quantidade);
     CarrinhoOutDto limparCarrinho();
     CarrinhoOutDto visualizarCarrinho();
     PedidoOutDto finalizarCompra(PedidoCarrinhoInDto pedidoDto);

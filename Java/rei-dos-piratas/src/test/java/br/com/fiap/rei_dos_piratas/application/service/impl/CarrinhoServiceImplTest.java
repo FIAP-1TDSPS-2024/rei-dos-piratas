@@ -760,4 +760,129 @@ class CarrinhoServiceImplTest {
         // Assert
         assertThat(resultado.getProdutosAdicionados()).isEmpty();
     }
+
+    // ---- quantidade definida pela tela (+ / -) ----
+
+    private Cliente clienteCom(Carrinho carrinho) {
+        return new Cliente(1L, "joaosilva", "João Silva", "joao@gmail.com", "SenhaSegura123", true,
+                LocalDate.now(), new Perfil(1L, "CLIENT", "Perfil de cliente", null), LocalDate.of(1990, 5, 15),
+                SexoEnum.M, "52998224725", "11991231234", carrinho);
+    }
+
+    private Produto produtoComEstoque(int estoque) {
+        Produto produto = new Produto(1L);
+        produto.setNome("Mangá One Piece - Volume 1");
+        produto.setEstoque(estoque);
+        produto.setPreco(new BigDecimal("80.00"));
+        return produto;
+    }
+
+    @Test
+    void alterarQuantidade_DefineAQuantidadeDoItemSemSomar() {
+        Produto produto = produtoComEstoque(10);
+        List<ItemProdutoCarrinho> itens = new ArrayList<>();
+        itens.add(new ItemProdutoCarrinho(5L, produto, 1));
+        when(produtoService.findById(1L)).thenReturn(produto);
+        when(clienteService.findById(1L)).thenReturn(clienteCom(new Carrinho(1L, itens)));
+        when(carrinhoRepository.update(any(Carrinho.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Carrinho resultado = carrinhoService.alterarQuantidade(1L, 2);
+
+        assertThat(resultado.getProdutosAdicionados()).singleElement()
+                .satisfies(item -> assertThat(item.getQuantidade()).isEqualTo(2));
+    }
+
+    @Test
+    void alterarQuantidade_ZeroTiraOItemDoCarrinho() {
+        Produto produto = produtoComEstoque(10);
+        List<ItemProdutoCarrinho> itens = new ArrayList<>();
+        itens.add(new ItemProdutoCarrinho(5L, produto, 3));
+        when(produtoService.findById(1L)).thenReturn(produto);
+        when(clienteService.findById(1L)).thenReturn(clienteCom(new Carrinho(1L, itens)));
+        when(carrinhoRepository.update(any(Carrinho.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Carrinho resultado = carrinhoService.alterarQuantidade(1L, 0);
+
+        assertThat(resultado.getProdutosAdicionados()).isEmpty();
+    }
+
+    @Test
+    void alterarQuantidade_AcimaDoEstoqueNaoGrava() {
+        Produto produto = produtoComEstoque(2);
+        List<ItemProdutoCarrinho> itens = new ArrayList<>();
+        itens.add(new ItemProdutoCarrinho(5L, produto, 2));
+        when(produtoService.findById(1L)).thenReturn(produto);
+        when(clienteService.findById(1L)).thenReturn(clienteCom(new Carrinho(1L, itens)));
+
+        assertThatThrownBy(() -> carrinhoService.alterarQuantidade(1L, 3))
+                .isInstanceOf(EstoqueInsuficienteException.class);
+        verify(carrinhoRepository, never()).update(any());
+    }
+
+    @Test
+    void alterarQuantidade_UsaOCarrinhoDoClienteLogado() {
+        Produto produto = produtoComEstoque(10);
+        List<ItemProdutoCarrinho> itens = new ArrayList<>();
+        itens.add(new ItemProdutoCarrinho(5L, produto, 1));
+        when(usuarioAtual.identidade()).thenReturn(new IdentidadeConta(TipoConta.CLIENTE, 99L));
+        when(produtoService.findById(1L)).thenReturn(produto);
+        when(clienteService.findById(99L)).thenReturn(clienteCom(new Carrinho(7L, itens)));
+        when(carrinhoRepository.update(any(Carrinho.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Carrinho resultado = carrinhoService.alterarQuantidade(1L, 4);
+
+        assertThat(resultado.getId()).isEqualTo(7L);
+    }
+
+    @Test
+    void adicionarProduto_RecusaQuandoASomaComOCarrinhoPassaDoEstoque() {
+        Produto produto = produtoComEstoque(3);
+        List<ItemProdutoCarrinho> itens = new ArrayList<>();
+        itens.add(new ItemProdutoCarrinho(5L, produto, 2));
+        when(produtoService.findById(1L)).thenReturn(produto);
+        when(clienteService.findById(1L)).thenReturn(clienteCom(new Carrinho(1L, itens)));
+
+        assertThatThrownBy(() -> carrinhoService.adicionarProduto(new ItemProdutoPedido(produto, 2)))
+                .isInstanceOf(EstoqueInsuficienteException.class);
+        verify(carrinhoRepository, never()).update(any());
+    }
+
+    @Test
+    void finalizarCompra_LevaOCodigoDoCupomAoPedido() {
+        Produto produto = produtoComEstoque(10);
+        List<ItemProdutoCarrinho> itens = new ArrayList<>();
+        itens.add(new ItemProdutoCarrinho(5L, produto, 2));
+        Cliente cliente = clienteCom(new Carrinho(1L, itens));
+        when(clienteService.findById(1L)).thenReturn(cliente);
+        when(pedidoService.fazerPedido(any(Pedido.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(carrinhoRepository.update(any(Carrinho.class))).thenAnswer(inv -> inv.getArgument(0));
+        Endereco endereco = new Endereco();
+        endereco.setCep("01310100");
+
+        carrinhoService.finalizarCompra(endereco, 3L, TipoPagamentoEnum.PIX, "PIRATA10");
+
+        org.mockito.ArgumentCaptor<Pedido> pedido = org.mockito.ArgumentCaptor.forClass(Pedido.class);
+        verify(pedidoService).fazerPedido(pedido.capture());
+        assertThat(pedido.getValue().getCodigoCupom()).isEqualTo("PIRATA10");
+        assertThat(pedido.getValue().getProdutosAdicionados()).singleElement()
+                .satisfies(item -> assertThat(item.getQuantidade()).isEqualTo(2));
+    }
+
+    @Test
+    void finalizarCompra_SemCupomContinuaFuncionando() {
+        Produto produto = produtoComEstoque(10);
+        List<ItemProdutoCarrinho> itens = new ArrayList<>();
+        itens.add(new ItemProdutoCarrinho(5L, produto, 1));
+        when(clienteService.findById(1L)).thenReturn(clienteCom(new Carrinho(1L, itens)));
+        when(pedidoService.fazerPedido(any(Pedido.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(carrinhoRepository.update(any(Carrinho.class))).thenAnswer(inv -> inv.getArgument(0));
+        Endereco endereco = new Endereco();
+        endereco.setCep("01310100");
+
+        carrinhoService.finalizarCompra(endereco, 3L, TipoPagamentoEnum.PIX, null);
+
+        org.mockito.ArgumentCaptor<Pedido> pedido = org.mockito.ArgumentCaptor.forClass(Pedido.class);
+        verify(pedidoService).fazerPedido(pedido.capture());
+        assertThat(pedido.getValue().getCodigoCupom()).isNull();
+    }
 }

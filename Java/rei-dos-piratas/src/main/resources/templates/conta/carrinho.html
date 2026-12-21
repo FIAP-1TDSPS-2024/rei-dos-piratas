@@ -32,12 +32,28 @@
                     <span th:text="${'R$ ' + #numbers.formatDecimal(item.precoUnitario, 1, 'POINT', 2, 'COMMA')}">R$ 0,00</span>
                 </p>
             </div>
+            <!-- Quantidade: o campo define o total (Enter ou mudar o número envia); − e + somam o ajuste ao campo.
+                 Sem max no campo: o servidor confere o estoque (o − precisa funcionar mesmo se o estoque caiu). -->
+            <form th:action="@{/web/conta/carrinho/quantidade}" method="post" data-quantidade-form
+                  class="flex items-center">
+                <input type="hidden" name="produtoId" th:value="${item.produto.id}">
+                <button type="submit" class="sr-only" tabindex="-1">Atualizar quantidade</button>
+                <button type="submit" name="ajuste" value="-1"
+                        class="w-9 h-9 border rounded-l-lg text-lg font-bold hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed"
+                        aria-label="Diminuir quantidade" data-diminuir th:disabled="${item.quantidade <= 1}">−</button>
+                <input type="number" name="quantidade" th:value="${item.quantidade}" min="1" inputmode="numeric"
+                       aria-label="Quantidade" class="w-14 h-9 border-y text-center text-sm">
+                <button type="submit" name="ajuste" value="1"
+                        class="w-9 h-9 border rounded-r-lg text-lg font-bold hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed"
+                        th:title="${item.quantidade >= item.produto.estoque} ? 'Limite do estoque' : null"
+                        aria-label="Aumentar quantidade" data-aumentar
+                        th:disabled="${item.quantidade >= item.produto.estoque}">+</button>
+            </form>
             <p class="font-bold w-28 text-right"
                th:text="${'R$ ' + #numbers.formatDecimal(item.subtotal(), 1, 'POINT', 2, 'COMMA')}">R$ 0,00</p>
-            <form th:action="@{/web/conta/carrinho/remover}" method="post" class="flex items-center gap-2">
+            <form th:action="@{/web/conta/carrinho/quantidade}" method="post">
                 <input type="hidden" name="produtoId" th:value="${item.produto.id}">
-                <input type="number" name="quantidade" value="1" min="1" th:max="${item.quantidade}"
-                       class="w-16 border rounded px-2 py-1 text-sm">
+                <input type="hidden" name="quantidade" value="0">
                 <button type="submit" class="px-3 py-1 text-sm bg-red-100 text-red-700 rounded hover:bg-red-200">Remover</button>
             </form>
         </div>
@@ -53,5 +69,6 @@
 </main>
 
 <div th:replace="~{fragments.html :: footer}"></div>
+<script th:src="@{/assets/carrinho.js}"></script>
 </body>
 </html>

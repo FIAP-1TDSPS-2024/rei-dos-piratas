@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
 class CarrinhoControllerImplTest {
@@ -176,11 +177,42 @@ class CarrinhoControllerImplTest {
         pedido.setValorTotal(BigDecimal.valueOf(221.19));
 
         when(enderecoService.findById(1L)).thenReturn(endereco);
-        when(carrinhoService.finalizarCompra(endereco, FRETE_SERVICE_ID, br.com.fiap.rei_dos_piratas.domain.Enum.TipoPagamentoEnum.PIX)).thenReturn(pedido);
+        when(carrinhoService.finalizarCompra(endereco, FRETE_SERVICE_ID, br.com.fiap.rei_dos_piratas.domain.Enum.TipoPagamentoEnum.PIX, null)).thenReturn(pedido);
 
         carrinhoController.finalizarCompra(pedidoIn);
 
         verify(enderecoService, times(1)).findById(1L);
-        verify(carrinhoService, times(1)).finalizarCompra(endereco, FRETE_SERVICE_ID, br.com.fiap.rei_dos_piratas.domain.Enum.TipoPagamentoEnum.PIX);
+        verify(carrinhoService, times(1)).finalizarCompra(endereco, FRETE_SERVICE_ID, br.com.fiap.rei_dos_piratas.domain.Enum.TipoPagamentoEnum.PIX, null);
+    }
+
+    @Test
+    void alterarQuantidadeDeveDelegarAoServicoEDevolverOCarrinho() {
+        Produto produto = criarProduto();
+        Carrinho carrinho = new Carrinho(1L, new java.util.ArrayList<>(List.of(new ItemProdutoCarrinho(5L, produto, 3))));
+        when(carrinhoService.alterarQuantidade(produto.getId(), 3)).thenReturn(carrinho);
+
+        var resultado = carrinhoController.alterarQuantidade(
+                new br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.QuantidadeCarrinhoInDto(produto.getId(), 3));
+
+        assertThat(resultado.produtosAdicionados()).singleElement()
+                .satisfies(item -> assertThat(item.quantidade()).isEqualTo(3));
+    }
+
+    @Test
+    void finalizarCompraDeveLevarOCodigoDoCupom() {
+        Endereco endereco = criarEndereco();
+        Pedido pedido = new Pedido();
+        pedido.setId(1L);
+        pedido.setEnderecoEntrega(endereco);
+        pedido.setProdutosAdicionados(List.of(new ItemProdutoPedido(criarProduto(), 1)));
+        pedido.setStatus(StatusEnum.AGUARDANDO_PAGAMENTO);
+        when(enderecoService.findById(1L)).thenReturn(endereco);
+        when(carrinhoService.finalizarCompra(endereco, FRETE_SERVICE_ID,
+                br.com.fiap.rei_dos_piratas.domain.Enum.TipoPagamentoEnum.PIX, "PIRATA10")).thenReturn(pedido);
+
+        var resultado = carrinhoController.finalizarCompra(new PedidoCarrinhoInDto(FRETE_SERVICE_ID, 1L,
+                br.com.fiap.rei_dos_piratas.domain.Enum.TipoPagamentoEnum.PIX, "PIRATA10"));
+
+        assertThat(resultado.id()).isEqualTo(1L);
     }
 }
