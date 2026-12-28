@@ -18,8 +18,8 @@ public enum OperadorRegraCupom {
     MENOR(EnumSet.of(NUMERO, DATA), Aridade.UM),
     MENOR_OU_IGUAL(EnumSet.of(NUMERO, DATA), Aridade.UM),
     CONTEM(EnumSet.of(TEXTO), Aridade.UM),
-    EM_LISTA(EnumSet.of(TEXTO, NUMERO, DATA, ENUM), Aridade.LISTA),
-    FORA_DA_LISTA(EnumSet.of(TEXTO, NUMERO, DATA, ENUM), Aridade.LISTA),
+    EM_LISTA(EnumSet.of(TEXTO, NUMERO, DATA, ENUM, GENERO), Aridade.LISTA),
+    FORA_DA_LISTA(EnumSet.of(TEXTO, NUMERO, DATA, ENUM, GENERO), Aridade.LISTA),
     ENTRE(EnumSet.of(NUMERO, DATA), Aridade.DOIS);
 
     /** Quantos valores a regra leva: um, uma lista (separada por ';') ou dois (mínimo;máximo). */

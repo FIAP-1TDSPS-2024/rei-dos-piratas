@@ -1,5 +1,8 @@
 package br.com.fiap.rei_dos_piratas.infrastructure.repository.Impl;
 
+import br.com.fiap.rei_dos_piratas.domain.entity.Genero;
+import br.com.fiap.rei_dos_piratas.infrastructure.entity.negocio.JpaGeneroEntity;
+import br.com.fiap.rei_dos_piratas.infrastructure.mapper.jpa.negocio.JpaGeneroMapper;
 import br.com.fiap.rei_dos_piratas.domain.entity.cupom.CampoRegraCupom;
 import br.com.fiap.rei_dos_piratas.domain.entity.cupom.CatalogoRegrasCupom;
 import br.com.fiap.rei_dos_piratas.domain.entity.cupom.OperadorRegraCupom;
@@ -33,6 +36,8 @@ public class CatalogoRegraCupomRepositoryImpl implements CatalogoRegraCupomRepos
                 .getResultStream()
                 .map(o -> new CatalogoRegrasCupom.Operador(OperadorRegraCupom.valueOf(o.getCodigo()), o.getRotulo()))
                 .toList();
-        return new CatalogoRegrasCupom(campos, operadores);
+        List<Genero> generos = em.createQuery("SELECT g FROM JpaGeneroEntity g ORDER BY g.codigo", JpaGeneroEntity.class)
+                .getResultStream().map(JpaGeneroMapper::toEntity).toList();
+        return new CatalogoRegrasCupom(campos, operadores, generos);
     }
 }

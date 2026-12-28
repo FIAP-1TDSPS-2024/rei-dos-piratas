@@ -1,14 +1,18 @@
 package br.com.fiap.rei_dos_piratas.interfaces.controller.impl;
 
+import br.com.fiap.rei_dos_piratas.domain.entity.ResultadoPesquisa;
 import br.com.fiap.rei_dos_piratas.application.service.FuncionarioService;
 import br.com.fiap.rei_dos_piratas.application.service.ProdutoService;
 import br.com.fiap.rei_dos_piratas.domain.Enum.CategoriaEnum;
 import br.com.fiap.rei_dos_piratas.domain.Enum.CondicaoEnum;
 import br.com.fiap.rei_dos_piratas.domain.entity.Funcionario;
+import br.com.fiap.rei_dos_piratas.domain.entity.FiltroProduto;
 import br.com.fiap.rei_dos_piratas.domain.entity.Page;
 import br.com.fiap.rei_dos_piratas.domain.entity.Perfil;
 import br.com.fiap.rei_dos_piratas.domain.entity.Produto;
 import br.com.fiap.rei_dos_piratas.interfaces.controller.ProdutoController;
+import br.com.fiap.rei_dos_piratas.domain.entity.Genero;
+import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.GeneroOutDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.ProdutoInDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.ProdutoOutDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.UrlPreassinadaOutDto;
@@ -119,10 +123,10 @@ class ProdutoControllerImplTest {
 
     @Test
     void findAll_PreencheAUrlDeExibicaoDeCadaProduto() {
-        when(produtoService.findAll(0, 10)).thenReturn(new Page<>(1, 0, List.of(criarProduto(1L), criarProduto(2L))));
+        when(produtoService.pesquisar(FiltroProduto.vazio(), 0, 10)).thenReturn(ResultadoPesquisa.de(new Page<>(1, 0, List.of(criarProduto(1L), criarProduto(2L)))));
         when(produtoService.urlDaImagem(any())).thenReturn("https://exemplo.com/img?assinatura=2");
 
-        Page<ProdutoOutDto> resultado = produtoController.findAll(0, 10);
+        Page<ProdutoOutDto> resultado = produtoController.pesquisar(FiltroProduto.vazio(), 0, 10).pagina();
 
         assertThat(resultado.pageItems()).allSatisfy(p -> assertThat(p.urlImagem()).isEqualTo("https://exemplo.com/img?assinatura=2"));
     }
@@ -130,11 +134,11 @@ class ProdutoControllerImplTest {
     @Test
     void findAll() {
         Page<Produto> page = new Page<>(1, 0, List.of(criarProduto(1L), criarProduto(2L)));
-        when(produtoService.findAll(0, 10)).thenReturn(page);
+        when(produtoService.pesquisar(FiltroProduto.vazio(), 0, 10)).thenReturn(ResultadoPesquisa.de(page));
 
-        Page<ProdutoOutDto> result = produtoController.findAll(0, 10);
+        Page<ProdutoOutDto> result = produtoController.pesquisar(FiltroProduto.vazio(), 0, 10).pagina();
 
-        verify(produtoService, times(1)).findAll(0, 10);
+        verify(produtoService, times(1)).pesquisar(FiltroProduto.vazio(), 0, 10);
         assertThat(result.pageItems()).hasSize(2);
         assertThat(result.pageItems().get(0).id()).isEqualTo(1L);
     }
@@ -176,9 +180,11 @@ class ProdutoControllerImplTest {
         Produto produtoNovo = criarProduto(1L);
         when(produtoService.update(any(Produto.class))).thenReturn(produtoNovo);
 
-        ProdutoOutDto result = produtoController.update(produtoNovo);
+        ProdutoOutDto result = produtoController.update(entrada(null));
 
-        verify(produtoService, times(1)).update(any(Produto.class));
+        org.mockito.ArgumentCaptor<Produto> enviado = org.mockito.ArgumentCaptor.forClass(Produto.class);
+        verify(produtoService, times(1)).update(enviado.capture());
+        assertThat(enviado.getValue().getInformacaoFiscal().getId()).isEqualTo(1L);
         assertThat(result.nome()).contains("Luffy Gear 5");
     }
 
@@ -199,10 +205,10 @@ class ProdutoControllerImplTest {
     void listarDesativados_ConverteComAUrlDaImagem() {
         Produto desativado = criarProduto(4L);
         desativado.desativar();
-        when(produtoService.listarDesativados(0, 10)).thenReturn(new Page<>(1, 0, List.of(desativado)));
+        when(produtoService.listarDesativados(FiltroProduto.vazio(), 0, 10)).thenReturn(ResultadoPesquisa.de(new Page<>(1, 0, List.of(desativado))));
         when(produtoService.urlDaImagem(any())).thenReturn("https://exemplo.com/img?assinatura=3");
 
-        Page<ProdutoOutDto> resultado = produtoController.listarDesativados(0, 10);
+        Page<ProdutoOutDto> resultado = produtoController.listarDesativados(FiltroProduto.vazio(), 0, 10).pagina();
 
         assertThat(resultado.pageItems()).singleElement().satisfies(p -> {
             assertThat(p.id()).isEqualTo(4L);
@@ -222,5 +228,40 @@ class ProdutoControllerImplTest {
 
         assertThat(dto.informacaoFiscalId()).isEqualTo(3L);
         assertThat(dto.informacaoFiscalNome()).isEqualTo("Padrão Shopee");
+    }
+
+    @Test
+    void produtoLevaOsGenerosComCodigoENome() {
+        Produto produto = criarProduto(1L);
+        produto.setGeneros(List.of(new Genero(1L, "ACAO", "Ação"), new Genero(2L, "AVENTURA", "Aventura")));
+        when(produtoService.findById(1L)).thenReturn(produto);
+
+        assertThat(produtoController.findById(1L).generos())
+                .containsExactly(new GeneroOutDto("ACAO", "Ação"), new GeneroOutDto("AVENTURA", "Aventura"));
+    }
+
+    @Test
+    void create_RepassaOsCodigosDosGenerosEDiferenciaNaoInformado() {
+        when(produtoService.create(any(Produto.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        produtoController.create(entrada(List.of("DRAMA")));
+        produtoController.create(entrada(null));
+
+        org.mockito.ArgumentCaptor<Produto> produtos = org.mockito.ArgumentCaptor.forClass(Produto.class);
+        verify(produtoService, times(2)).create(produtos.capture());
+        assertThat(produtos.getAllValues().get(0).getGeneros()).containsExactly(Genero.valueOf("DRAMA"));
+        assertThat(produtos.getAllValues().get(1).getGeneros()).isNull();
+    }
+
+    private static ProdutoInDto entrada(List<String> generos) {
+        return new ProdutoInDto(null, "One Piece Volume 1", "Descrição do volume 1", "Eiichiro Oda", CategoriaEnum.AVENTURA,
+                null, BigDecimal.TEN, BigDecimal.TEN, 1, null, null, null, null, CondicaoEnum.NOVO, 1L, 1L, generos);
+    }
+
+    @Test
+    void listarGenerosDevolveCodigoENome() {
+        when(produtoService.listarGeneros()).thenReturn(List.of(new Genero(1L, "ACAO", "Ação")));
+
+        assertThat(produtoController.listarGeneros()).containsExactly(new GeneroOutDto("ACAO", "Ação"));
     }
 }

@@ -2,12 +2,17 @@ package br.com.fiap.rei_dos_piratas.domain.entity;
 
 import br.com.fiap.rei_dos_piratas.domain.Enum.CategoriaEnum;
 import br.com.fiap.rei_dos_piratas.domain.Enum.CondicaoEnum;
+import br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException;
 import jakarta.validation.constraints.*;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.hibernate.validator.constraints.Length;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 @Data
 @NoArgsConstructor
@@ -28,6 +33,17 @@ public class Produto {
 
     @NotNull(message = "A categoria do produto é obrigatória")
     private CategoriaEnum categoria;
+
+    /** Todos os gêneros, incluindo o principal ({@code categoria}); nulo = não informado por quem chamou. */
+    private List<Genero> generos;
+
+    /** Opcional; nulo = sem série ou, antes de {@link #definirSerie}, não informada por quem chamou. */
+    private Serie serie;
+
+    /** Opcional, só com série. */
+    @Min(value = 1, message = "O número do volume deve ser de 1 a 9999")
+    @Max(value = 9999, message = "O número do volume deve ser de 1 a 9999")
+    private Integer numeroVolume;
 
     @Length(max = 255, message = "A URL da imagem deve ter até 255 caracteres")
     private String enderecoImagem;
@@ -112,8 +128,67 @@ public class Produto {
     /** Vendas novas (carrinho, pedido) só com produto ativo. */
     public void exigirDisponivel() {
         if (!ativo) {
-            throw new br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException(
+            throw new RegraDeNegocioException(
                     "O produto " + nome + " não está mais disponível.");
+        }
+    }
+
+    /** Nome e descrição normalizados (sem acento, minúsculos), gravados para a pesquisa. */
+    public String textoBusca() {
+        return TextoBusca.normalizar(nome + " " + descricao);
+    }
+
+    /** Autor normalizado, para filtrar e ordenar sem depender de acento ou maiúscula. */
+    public String autorBusca() {
+        return TextoBusca.normalizar(autor);
+    }
+
+    /**
+     * Troca os códigos informados pelos gêneros cadastrados e garante que o principal ({@code categoria}) está
+     * entre eles. Sem gêneros informados (nulo), o produto novo fica só com o principal, e a edição mantém os
+     * atuais (cliente antigo da API que não conhece o campo não apaga os gêneros).
+     *
+     * @param atual produto já gravado, ou nulo no cadastro
+     */
+    public void definirGeneros(List<Genero> cadastrados, Produto atual) {
+        Set<String> codigos = new HashSet<>();
+        if (generos != null) {
+            generos.forEach(genero -> codigos.add(genero == null ? null : genero.codigo()));
+        } else if (atual != null && atual.generos != null) {
+            atual.generos.forEach(genero -> codigos.add(genero.codigo()));
+            if (atual.categoria != null) {
+                // O principal pode ter sido trocado nesta edição
+                codigos.remove(atual.categoria.name());
+            }
+        }
+        codigos.add(categoria.name());
+
+        List<Genero> escolhidos = cadastrados.stream().filter(genero -> codigos.contains(genero.codigo())).toList();
+        if (escolhidos.size() != codigos.size()) {
+            throw new RegraDeNegocioException("Há um gênero que não existe. Escolha gêneros cadastrados.");
+        }
+        this.generos = new ArrayList<>(escolhidos);
+    }
+
+    /**
+     * Troca o id informado pela série cadastrada. Sem série informada (nula), a edição mantém a atual (cliente antigo
+     * da API que não conhece o campo não a apaga); o id 0 tira o produto da série.
+     *
+     * @param atual produto já gravado, ou nulo no cadastro
+     */
+    public void definirSerie(List<Serie> cadastradas, Produto atual) {
+        if (serie == null) {
+            serie = atual == null ? null : atual.serie;
+            numeroVolume = numeroVolume == null && atual != null ? atual.numeroVolume : numeroVolume;
+        } else {
+            Long id = serie.id();
+            serie = Serie.SEM_SERIE.equals(id) ? null
+                    : cadastradas.stream().filter(cadastrada -> cadastrada.id().equals(id)).findFirst()
+                    .orElseThrow(Serie::inexistente);
+        }
+        if (serie == null && numeroVolume != null) {
+            throw new RegraDeNegocioException(
+                    "O número do volume só vale com uma série. Escolha a série ou deixe o volume em branco.");
         }
     }
 }

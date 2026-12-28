@@ -93,6 +93,11 @@ class PermissoesIntegrationTest {
                 .andExpect(status().isForbidden());
         mvc.perform(get("/web/produtos/novo").cookie(new Cookie("jwt_token", clienteToken)))
                 .andExpect(status().isForbidden());
+        mvc.perform(get("/web/produtos/series/editar").cookie(new Cookie("jwt_token", clienteToken)))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/produtos/series").header("Authorization", "Bearer " + clienteToken)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"nome\":\"Naruto\"}"))
+                .andExpect(status().isForbidden());
         mvc.perform(get("/web/pedidos").cookie(new Cookie("jwt_token", clienteToken)))
                 .andExpect(status().isForbidden());
     }
@@ -151,6 +156,64 @@ class PermissoesIntegrationTest {
                 .andExpect(status().isForbidden());
         mvc.perform(get("/web/devolucoes").cookie(new Cookie("jwt_token", token)))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void serieECadastradaPorFuncionarioEOPutAntigoNaoAApaga() throws Exception {
+        String corpo = "{%s \"nome\":\"Produto Com Serie Pela Api\", \"descricao\":\"Descrição do produto da API\", \"autor\":\"Autor Teste\","
+                + "\"categoria\":\"DRAMA\", \"endereco_imagem\":\"produtos/3f2b9c1e-8d4a-4b6f-9e2a-1c5d7e9f0a1b/imagem.png\", \"preco\":20.00,"
+                + "\"preco_original\":25.00, \"estoque\":3, \"peso\":0.3, \"condicao\":\"NOVO\", \"informacao_fiscal_id\":" + perfilFiscalShopee() + "}";
+        String serie = "{\"nome\":\"Série Teste\"}";
+        mvc.perform(post("/produtos/series").contentType(MediaType.APPLICATION_JSON).content(serie)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/web/produtos/series/editar").cookie(new Cookie("jwt_token", token))).andExpect(status().isOk());
+        long serieId = mapper.readTree(mvc.perform(post("/produtos/series").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(serie)).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).get("id").asLong();
+        mvc.perform(get("/produtos/series")).andExpect(status().isOk());
+
+        long id = mapper.readTree(mvc.perform(post("/produtos").header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo.formatted("\"funcionario_id\":1, \"serie_id\":" + serieId + ", \"numero_volume\":2,")))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.serie.nome").value("Série Teste"))
+                .andReturn().getResponse().getContentAsString()).get("id").asLong();
+        em.flush();
+        em.clear();
+
+        mvc.perform(put("/produtos").header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo.formatted("\"id\":" + id + ",")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.serie.id").value(serieId)).andExpect(jsonPath("$.numero_volume").value(2));
+        em.flush();
+        em.clear();
+        mvc.perform(put("/produtos").header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo.formatted("\"id\":" + id + ", \"serie_id\":0,")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.serie").isEmpty()).andExpect(jsonPath("$.numero_volume").isEmpty());
+    }
+
+    @Test
+    void edicaoPelaApiUsaOPerfilFiscalInformadoEMantemQuemCadastrou() throws Exception {
+        String corpo = """
+                {%s"nome":"Produto Editado Pela Api", "descricao":"Descrição do produto da API", "autor":"Autor Teste",
+                 "categoria":"DRAMA", "endereco_imagem":"produtos/3f2b9c1e-8d4a-4b6f-9e2a-1c5d7e9f0a1b/imagem.png",
+                 "preco":20.00, "preco_original":25.00, "estoque":3, "peso":0.3, "condicao":"NOVO", %s "informacao_fiscal_id":%d}
+                """;
+        var criado = mapper.readTree(mvc.perform(post("/produtos").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo.formatted("", "\"funcionario_id\":1,", perfilFiscalShopee())))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        long id = criado.get("id").asLong();
+        em.flush();
+        em.clear();
+
+        mvc.perform(put("/produtos").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(corpo.formatted("\"id\":" + id + ",", "\"ativo\":false,", perfilFiscalShopee())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.informacao_fiscal_id").value(perfilFiscalShopee()))
+                .andExpect(jsonPath("$.ativo").value(true));
+
+        em.flush();
+        em.clear();
+        assertThat(em.createNativeQuery("SELECT funcionario_id FROM PRODUTOS WHERE id = " + id).getSingleResult())
+                .hasToString("1");
     }
 
     /** O cadastro com senha nasce pendente; nestes cenarios o cliente ja abriu o link do e-mail. */
@@ -375,6 +438,25 @@ class PermissoesIntegrationTest {
 
         // API: a lista de desativados não é pública como o resto de GET /produtos
         mvc.perform(get("/produtos/desativados")).andExpect(status().is4xxClientError());
+        // Pesquisa e gêneros são públicos, como a vitrine
+        mvc.perform(get("/produtos").param("busca", "termo inexistente")).andExpect(status().isNoContent());
+        mvc.perform(get("/produtos/generos")).andExpect(status().isOk());
+        mvc.perform(get("/produtos/autores").param("busca", "od")).andExpect(status().isOk());
+        mvc.perform(get("/produtos/sugestoes").param("busca", "na")).andExpect(status().isOk());
+        // Cadastro de gêneros (API e painel) é de quem cadastra produto
+        for (String metodo : java.util.List.of("POST", "PUT")) {
+            String rota = metodo.equals("POST") ? "/produtos/generos" : "/produtos/generos/ACAO";
+            mvc.perform(request(org.springframework.http.HttpMethod.valueOf(metodo), rota).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"nome\":\"Invasão\"}")).andExpect(status().isUnauthorized());
+            mvc.perform(request(org.springframework.http.HttpMethod.valueOf(metodo), rota).contentType(MediaType.APPLICATION_JSON)
+                    .header("Authorization", "Bearer " + clienteToken).content("{\"nome\":\"Invasão\"}")).andExpect(status().isForbidden());
+        }
+        mvc.perform(post("/produtos/generos").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"nome\":\"Isekai Teste\"}")).andExpect(status().isCreated());
+        mvc.perform(get("/web/produtos/generos/editar").cookie(new Cookie("jwt_token", clienteToken))).andExpect(status().isForbidden());
+        mvc.perform(get("/web/produtos/generos/editar").cookie(new Cookie("jwt_token", token))).andExpect(status().isOk());
+        mvc.perform(post("/web/produtos/generos/editar").param("nome", "Sem Csrf").cookie(new Cookie("jwt_token", token)))
+                .andExpect(status().isForbidden());
         mvc.perform(get("/produtos/desativados").header("Authorization", "Bearer " + clienteToken))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/produtos/desativados").header("Authorization", "Bearer " + token))

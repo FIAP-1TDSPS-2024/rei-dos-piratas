@@ -3,10 +3,13 @@ package br.com.fiap.rei_dos_piratas.domain.entity.cupom;
 import br.com.fiap.rei_dos_piratas.domain.Enum.CategoriaEnum;
 import br.com.fiap.rei_dos_piratas.domain.Enum.CondicaoEnum;
 import br.com.fiap.rei_dos_piratas.domain.Enum.TipoPagamentoEnum;
+import br.com.fiap.rei_dos_piratas.domain.entity.Genero;
 import br.com.fiap.rei_dos_piratas.domain.entity.ItemProdutoPedido;
+import br.com.fiap.rei_dos_piratas.domain.entity.Produto;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 
 import static br.com.fiap.rei_dos_piratas.domain.entity.cupom.EntidadeRegraCupom.*;
 import static br.com.fiap.rei_dos_piratas.domain.entity.cupom.TipoDadoRegraCupom.*;
@@ -18,6 +21,8 @@ import static br.com.fiap.rei_dos_piratas.domain.entity.cupom.TipoDadoRegraCupom
 public enum CampoRegraCupom {
     PRODUTO_ID(PRODUTO, NUMERO, null),
     PRODUTO_CATEGORIA(PRODUTO, ENUM, CategoriaEnum.class),
+    /** Qualquer gênero do produto, e não só o principal (PRODUTO_CATEGORIA). */
+    PRODUTO_GENERO(PRODUTO, GENERO, null),
     PRODUTO_CONDICAO(PRODUTO, ENUM, CondicaoEnum.class),
     PRODUTO_AUTOR(PRODUTO, TEXTO, null),
     PRODUTO_PRECO(PRODUTO, NUMERO, null),
@@ -66,6 +71,7 @@ public enum CampoRegraCupom {
         return switch (this) {
             case PRODUTO_ID -> numero(item.getProduto().getId());
             case PRODUTO_CATEGORIA -> item.getProduto().getCategoria();
+            case PRODUTO_GENERO -> generos(item.getProduto());
             case PRODUTO_CONDICAO -> item.getProduto().getCondicao();
             case PRODUTO_AUTOR -> item.getProduto().getAutor();
             case PRODUTO_PRECO -> item.getPrecoUnitario();
@@ -84,6 +90,10 @@ public enum CampoRegraCupom {
             case CLIENTE_PEDIDOS_ANTERIORES -> BigDecimal.valueOf(contexto.pedidosAnterioresCliente());
             case CLIENTE_EMAIL_CONFIRMADO -> contexto.emailConfirmadoCliente();
         };
+    }
+
+    private static List<String> generos(Produto produto) {
+        return produto.getGeneros() == null ? null : produto.getGeneros().stream().map(Genero::codigo).toList();
     }
 
     private static boolean emPromocao(ItemProdutoPedido item) {

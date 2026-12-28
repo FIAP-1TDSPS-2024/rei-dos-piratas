@@ -2,9 +2,17 @@ package br.com.fiap.rei_dos_piratas.infrastructure.mapper.jpa.negocio;
 
 import br.com.fiap.rei_dos_piratas.infrastructure.entity.fiscal.JpaInformacaoFiscalEntity;
 import br.com.fiap.rei_dos_piratas.infrastructure.mapper.jpa.fiscal.JpaInformacaoFiscalMapper;
+import br.com.fiap.rei_dos_piratas.domain.entity.Genero;
 import br.com.fiap.rei_dos_piratas.domain.entity.Produto;
+import br.com.fiap.rei_dos_piratas.infrastructure.entity.negocio.JpaGeneroEntity;
 import br.com.fiap.rei_dos_piratas.infrastructure.entity.negocio.JpaProdutoEntity;
 import br.com.fiap.rei_dos_piratas.infrastructure.mapper.jpa.usuarios.JpaFuncionarioMapper;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 public class JpaProdutoMapper {
 
@@ -28,6 +36,12 @@ public class JpaProdutoMapper {
         );
         produto.setAtivo(jpaProdutoEntity.isAtivo());
         produto.setInformacaoFiscal(JpaInformacaoFiscalMapper.toEntity(jpaProdutoEntity.getInformacaoFiscal()));
+        produto.setGeneros(jpaProdutoEntity.getGeneros().stream()
+                .map(JpaGeneroMapper::toEntity)
+                .sorted(Comparator.comparing(Genero::codigo))
+                .collect(Collectors.toCollection(ArrayList::new)));
+        produto.setSerie(JpaSerieMapper.toEntity(jpaProdutoEntity.getSerie()));
+        produto.setNumeroVolume(jpaProdutoEntity.getNumeroVolume());
         return produto;
     }
 
@@ -49,8 +63,19 @@ public class JpaProdutoMapper {
                 produto.getCondicao(),
                 JpaFuncionarioMapper.toJpaEntity(produto.getFuncionario()),
                 produto.isAtivo(),
-                perfilPorId(produto)
+                perfilPorId(produto),
+                produto.textoBusca(),
+                produto.autorBusca(),
+                generos(produto),
+                JpaSerieMapper.toJpaEntity(produto.getSerie()),
+                produto.getNumeroVolume()
         );
+    }
+
+    private static Set<JpaGeneroEntity> generos(Produto produto) {
+        return produto.getGeneros() == null
+                ? new HashSet<>()
+                : produto.getGeneros().stream().map(JpaGeneroMapper::toJpaEntity).collect(Collectors.toCollection(HashSet::new));
     }
 
     /** O produto só referencia o perfil (sem cascata): basta o id. */

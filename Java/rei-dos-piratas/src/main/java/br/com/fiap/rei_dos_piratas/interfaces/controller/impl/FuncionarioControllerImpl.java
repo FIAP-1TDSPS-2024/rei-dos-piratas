@@ -8,7 +8,6 @@ import br.com.fiap.rei_dos_piratas.interfaces.controller.FuncionarioController;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.usuarios.FuncionarioInDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.usuarios.FuncionarioOutDto;
 
-import java.util.List;
 
 public class FuncionarioControllerImpl implements FuncionarioController {
 
@@ -23,16 +22,7 @@ public class FuncionarioControllerImpl implements FuncionarioController {
 
         Page<Funcionario> vendedoresPage = this.service.listAll(pageNumber, pageSize);
 
-        List<FuncionarioOutDto> vendedores = vendedoresPage
-                .pageItems()
-                .stream()
-                .map(FuncionarioDtoMapper::toDto)
-                .toList();
-
-        return new Page<FuncionarioOutDto>(
-                vendedoresPage.numberOfPages(),
-                vendedoresPage.pageNumber(),
-                vendedores);
+        return vendedoresPage.map(FuncionarioDtoMapper::toDto);
 
     }
 

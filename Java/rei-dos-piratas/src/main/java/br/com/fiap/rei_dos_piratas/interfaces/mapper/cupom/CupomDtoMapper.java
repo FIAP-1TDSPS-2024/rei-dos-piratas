@@ -1,5 +1,6 @@
 package br.com.fiap.rei_dos_piratas.interfaces.mapper.cupom;
 
+import br.com.fiap.rei_dos_piratas.domain.entity.Genero;
 import br.com.fiap.rei_dos_piratas.domain.Enum.AlvoDescontoEnum;
 import br.com.fiap.rei_dos_piratas.domain.Enum.TipoDescontoEnum;
 import br.com.fiap.rei_dos_piratas.domain.entity.cupom.CampoRegraCupom;
@@ -87,7 +88,7 @@ public final class CupomDtoMapper {
     public static CatalogoRegrasCupomOutDto toOutDto(CatalogoRegrasCupom catalogo) {
         return new CatalogoRegrasCupomOutDto(
                 catalogo.campos().stream().map(c -> new CatalogoRegrasCupomOutDto.CampoOutDto(c.campo().name(),
-                        c.rotulo(), c.campo().entidade().name(), c.campo().tipoDado().name(), opcoes(c.campo())))
+                        c.rotulo(), c.campo().entidade().name(), c.campo().tipoDado().name(), opcoes(c.campo(), catalogo)))
                         .toList(),
                 catalogo.operadores().stream().map(o -> new CatalogoRegrasCupomOutDto.OperadorOutDto(
                         o.operador().name(), o.rotulo(),
@@ -95,10 +96,11 @@ public final class CupomDtoMapper {
                         o.operador().aridade().name())).toList());
     }
 
-    private static List<String> opcoes(CampoRegraCupom campo) {
+    private static List<String> opcoes(CampoRegraCupom campo, CatalogoRegrasCupom catalogo) {
         return switch (campo.tipoDado()) {
             case BOOLEANO -> List.of("true", "false");
             case ENUM -> Arrays.stream(campo.tipoEnum().getEnumConstants()).map(Enum::name).toList();
+            case GENERO -> catalogo.generos().stream().map(Genero::codigo).toList();
             default -> List.of();
         };
     }

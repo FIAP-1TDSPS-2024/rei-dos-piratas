@@ -76,6 +76,11 @@ public class RegraCupom {
         return List.copyOf(convertidos);
     }
 
+    /** Códigos de gênero citados na regra (vazio nos outros campos). */
+    public List<String> codigosDeGenero() {
+        return campo.tipoDado() == TipoDadoRegraCupom.GENERO ? valores.stream().map(Object::toString).toList() : List.of();
+    }
+
     /** Se a regra é avaliada item a item (campo de produto). */
     public boolean porItem() {
         return campo.entidade() == EntidadeRegraCupom.PRODUTO;

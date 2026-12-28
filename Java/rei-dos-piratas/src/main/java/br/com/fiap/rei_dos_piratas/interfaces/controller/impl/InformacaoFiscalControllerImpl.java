@@ -22,8 +22,7 @@ public class InformacaoFiscalControllerImpl implements InformacaoFiscalControlle
     @Override
     public Page<InformacaoFiscalOutDto> listAll(int pageNumber, int pageSize) {
         Page<InformacaoFiscal> pagina = service.listAll(pageNumber, pageSize);
-        return new Page<>(pagina.numberOfPages(), pagina.pageNumber(),
-                pagina.pageItems().stream().map(InformacaoFiscalDtoMapper::toDto).toList());
+        return pagina.map(InformacaoFiscalDtoMapper::toDto);
     }
 
     @Override

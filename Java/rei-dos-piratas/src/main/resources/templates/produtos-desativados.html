@@ -22,7 +22,54 @@
     </div>
     <div th:replace="~{fragments.html :: flash-messages}"></div>
 
-    <p th:if="${#lists.isEmpty(produtos)}" class="bg-white rounded-xl shadow p-6 text-center text-gray-500">
+    <form th:action="@{/web/produtos/desativados}" method="get" class="bg-white rounded-xl shadow p-4 grid grid-cols-2 md:grid-cols-6 gap-3 items-end">
+        <div class="col-span-2">
+            <label for="busca" class="block text-xs font-semibold text-gray-600 mb-1" th:text="#{produtos.filtro.busca}">Nome ou descrição</label>
+            <input type="search" id="busca" name="busca" th:value="${filtroDesativados.busca}" maxlength="100" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400">
+        </div>
+        <div>
+            <label for="autor" class="block text-xs font-semibold text-gray-600 mb-1" th:text="#{produtos.filtro.autor}">Autor</label>
+            <input type="text" id="autor" name="autor" th:value="${filtroDesativados.autor}" maxlength="100" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400">
+        </div>
+        <div>
+            <label for="genero" class="block text-xs font-semibold text-gray-600 mb-1" th:text="#{produtos.filtro.genero}">Gênero</label>
+            <select id="genero" name="genero" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400">
+                <option value="" th:text="#{produtos.filtro.todos}">Todos</option>
+                <option th:each="g : ${generosDoMenu}" th:value="${g.codigo}" th:text="${g.nome}"
+                        th:selected="${filtroDesativados.toFiltro().generos().contains(g.codigo)}">Gênero</option>
+            </select>
+        </div>
+        <div>
+            <label for="ordenarPor" class="block text-xs font-semibold text-gray-600 mb-1" th:text="#{produtos.filtro.ordenarPor}">Ordenar por</label>
+            <select id="ordenarPor" name="ordenarPor" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400">
+                <option value="" th:text="#{produtos.filtro.ordem.padrao}">Ordem de cadastro</option>
+                <option th:each="o : ${T(br.com.fiap.rei_dos_piratas.domain.Enum.OrdenacaoProdutoEnum).values()}" th:value="${o.name()}" th:selected="${o == filtroDesativados.ordenarPor}"
+                        th:text="#{${'produtos.filtro.ordem.' + o.name()}}">Preço</option>
+            </select>
+        </div>
+        <div>
+            <label for="direcao" class="block text-xs font-semibold text-gray-600 mb-1" th:text="#{produtos.filtro.direcao}">Sentido</label>
+            <select id="direcao" name="direcao" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400">
+                <option th:each="d : ${T(br.com.fiap.rei_dos_piratas.domain.Enum.DirecaoOrdenacaoEnum).values()}" th:value="${d.name()}" th:selected="${d == filtroDesativados.direcao}"
+                        th:text="#{${'produtos.filtro.direcao.' + d.name()}}">Crescente</option>
+            </select>
+        </div>
+        <div class="col-span-2 md:col-span-6 flex items-center gap-4">
+            <button type="submit" class="px-5 py-2 bg-yellow-400 hover:bg-yellow-500 font-bold rounded-lg text-sm" th:text="#{produtos.filtro.pesquisar}">Pesquisar</button>
+            <a th:if="${filtroDesativados.filtrando}" th:href="@{/web/produtos/desativados}" class="text-sm text-gray-600 underline" th:text="#{produtos.filtro.limpar}">Limpar filtros</a>
+        </div>
+    </form>
+    <ul th:if="${!#lists.isEmpty(errosFiltro) or !#lists.isEmpty(camposInvalidos)}" role="alert"
+        class="mb-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+        <li th:each="campo : ${camposInvalidos}"
+            th:text="#{produtos.filtro.invalido(${#messages.msg('produtos.filtro.' + campo)})}">Valor inválido</li>
+        <li th:each="erro : ${errosFiltro}" th:text="${erro}">Filtro inválido</li>
+    </ul>
+    <p th:if="${aproximada}" role="status" class="text-sm font-semibold" th:text="#{produtos.filtro.parecidos}">Resultados parecidos.</p>
+
+    <p th:if="${#lists.isEmpty(produtos) and #lists.isEmpty(errosFiltro) and #lists.isEmpty(camposInvalidos)}"
+       class="bg-white rounded-xl shadow p-6 text-center text-gray-500"
+       th:text="${filtroDesativados.filtrando} ? #{produtos.filtro.nenhum} : 'Nenhum produto desativado.'">
         Nenhum produto desativado.</p>
 
     <ul th:unless="${#lists.isEmpty(produtos)}" class="bg-white rounded-xl shadow divide-y">
@@ -47,10 +94,10 @@
     </ul>
 
     <div th:if="${totalPages > 1}" class="flex justify-center gap-2 text-sm">
-        <a th:if="${pageNumber > 0}" th:href="@{/web/produtos/desativados(pageNumber=${pageNumber - 1})}"
+        <a th:if="${pageNumber > 0}" th:href="@{${urlPesquisa}(pageNumber=${pageNumber - 1})}"
            class="px-3 py-1 border rounded bg-white">← Anterior</a>
         <span class="px-3 py-1" th:text="${(pageNumber + 1) + ' de ' + totalPages}">1 de 1</span>
-        <a th:if="${pageNumber + 1 < totalPages}" th:href="@{/web/produtos/desativados(pageNumber=${pageNumber + 1})}"
+        <a th:if="${pageNumber + 1 < totalPages}" th:href="@{${urlPesquisa}(pageNumber=${pageNumber + 1})}"
            class="px-3 py-1 border rounded bg-white">Próxima →</a>
     </div>
 </main>

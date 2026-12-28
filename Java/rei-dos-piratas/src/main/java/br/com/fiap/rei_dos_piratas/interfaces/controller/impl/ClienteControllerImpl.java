@@ -11,7 +11,6 @@ import jakarta.xml.bind.ValidationException;
 import org.apache.coyote.BadRequestException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 
-import java.util.List;
 
 public class ClienteControllerImpl implements ClienteController {
 
@@ -26,16 +25,7 @@ public class ClienteControllerImpl implements ClienteController {
 
         Page<Cliente> clientesPage = this.service.listAll(pageNumber, pageSize);
 
-        List<ClienteOutDto> clientes = clientesPage
-                .pageItems()
-                .stream()
-                .map(ClienteDtoMapper::toDto)
-                .toList();
-
-        return new Page<ClienteOutDto>(
-                clientesPage.numberOfPages(),
-                clientesPage.pageNumber(),
-                clientes);
+        return clientesPage.map(ClienteDtoMapper::toDto);
     }
 
     @Override

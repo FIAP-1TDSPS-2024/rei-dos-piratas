@@ -20,8 +20,7 @@ public class CupomControllerImpl implements CupomController {
     @Override
     public Page<CupomOutDto> listar(int pageNumber, int pageSize) {
         Page<Cupom> pagina = service.listar(pageNumber, pageSize);
-        return new Page<>(pagina.numberOfPages(), pagina.pageNumber(),
-                pagina.pageItems().stream().map(CupomDtoMapper::toOutDto).toList());
+        return pagina.map(CupomDtoMapper::toOutDto);
     }
 
     @Override

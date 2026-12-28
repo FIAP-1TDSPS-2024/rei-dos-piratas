@@ -5,8 +5,11 @@ import br.com.fiap.rei_dos_piratas.domain.Enum.CondicaoEnum;
 import br.com.fiap.rei_dos_piratas.infrastructure.entity.usuarios.JpaFuncionarioEntity;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.BatchSize;
 
 import java.math.BigDecimal;
+import java.util.HashSet;
+import java.util.Set;
 
 @Getter
 @Setter
@@ -67,4 +70,25 @@ public class JpaProdutoEntity {
     @ManyToOne(fetch = FetchType.EAGER, optional = false)
     @JoinColumn(name = "informacao_fiscal_id")
     private br.com.fiap.rei_dos_piratas.infrastructure.entity.fiscal.JpaInformacaoFiscalEntity informacaoFiscal;
+
+    /** Nome e descrição normalizados para a pesquisa (ver TextoBusca); calculado pelo domínio a cada gravação. */
+    @Column(nullable = false, length = 700)
+    private String textoBusca;
+
+    @Column(nullable = false, length = 100)
+    private String autorBusca;
+
+    /** Set: a atualização do produto (ex.: baixa de estoque) não regrava a relação que não mudou. */
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(name = "PRODUTO_GENERO",
+            joinColumns = @JoinColumn(name = "produto_id"),
+            inverseJoinColumns = @JoinColumn(name = "genero_id"))
+    @BatchSize(size = 100)
+    private Set<JpaGeneroEntity> generos = new HashSet<>();
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "serie_id")
+    private JpaSerieEntity serie;
+
+    private Integer numeroVolume;
 }

@@ -8,6 +8,7 @@
         DATA: 'AAAA-MM-DD',
         BOOLEANO: 'true ou false',
         ENUM: 'escolha um valor da lista',
+        GENERO: 'escolha um gênero da lista',
         TEXTO: 'texto'
     };
 

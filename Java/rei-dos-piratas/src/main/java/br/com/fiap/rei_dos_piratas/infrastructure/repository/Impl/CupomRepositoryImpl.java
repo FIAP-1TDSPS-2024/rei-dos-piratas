@@ -135,7 +135,7 @@ public class CupomRepositoryImpl implements CupomRepository {
                 .setMaxResults(pageSize)
                 .getResultStream().map(JpaCupomMapper::toEntity).toList();
         int paginas = (int) ((total + pageSize - 1) / pageSize);
-        return new Page<>(paginas, pageNumber, itens);
+        return new Page<>(paginas, pageNumber, itens, total);
     }
 
     @Override

@@ -39,28 +39,19 @@ public class DevolucaoControllerImpl implements DevolucaoController {
     @Override
     public Page<DevolucaoOutDto> findAll(int pageNumber, int pageSize) {
         Page<Devolucao> page = service.findAll(pageNumber, pageSize);
-        List<DevolucaoOutDto> items = page.pageItems().stream()
-                .map(DevolucaoDtoMapper::toDto)
-                .toList();
-        return new Page<>(page.numberOfPages(), page.pageNumber(), items);
+        return page.map(DevolucaoDtoMapper::toDto);
     }
 
     @Override
     public Page<DevolucaoOutDto> findAllByPedido(int pageNumber, int pageSize, Long pedidoId) {
         Page<Devolucao> page = service.findAllByPedido(pageNumber, pageSize, pedidoId);
-        List<DevolucaoOutDto> items = page.pageItems().stream()
-                .map(DevolucaoDtoMapper::toDto)
-                .toList();
-        return new Page<>(page.numberOfPages(), page.pageNumber(), items);
+        return page.map(DevolucaoDtoMapper::toDto);
     }
 
     @Override
     public Page<DevolucaoOutDto> findAllByStatus(int pageNumber, int pageSize, StatusDevolucaoEnum status) {
         Page<Devolucao> page = service.findAllByStatus(pageNumber, pageSize, status);
-        List<DevolucaoOutDto> items = page.pageItems().stream()
-                .map(DevolucaoDtoMapper::toDto)
-                .toList();
-        return new Page<>(page.numberOfPages(), page.pageNumber(), items);
+        return page.map(DevolucaoDtoMapper::toDto);
     }
 
     @Override

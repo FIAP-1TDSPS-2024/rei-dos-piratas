@@ -52,32 +52,14 @@ public class PedidoControllerImpl implements PedidoController {
     public Page<PedidoOutDto> findAllByCliente(int pageNumber, int pageSize) {
         Page<Pedido> pedidosPage = this.service.findAll(pageNumber, pageSize);
 
-        List<PedidoOutDto> pedidos = pedidosPage
-                .pageItems()
-                .stream()
-                .map(PedidoDtoMapper::toDto)
-                .toList();
-
-        return new Page<PedidoOutDto>(
-                pedidosPage.numberOfPages(),
-                pedidosPage.pageNumber(),
-                pedidos);
+        return pedidosPage.map(PedidoDtoMapper::toDto);
     }
 
     @Override
     public Page<PedidoOutDto> findAllByStatus(int pageNumber, int pageSize, StatusEnum status) {
         Page<Pedido> pedidosPage = this.service.findAllByStatus(pageNumber, pageSize, status);
 
-        List<PedidoOutDto> pedidos = pedidosPage
-                .pageItems()
-                .stream()
-                .map(PedidoDtoMapper::toDto)
-                .toList();
-
-        return new Page<PedidoOutDto>(
-                pedidosPage.numberOfPages(),
-                pedidosPage.pageNumber(),
-                pedidos);
+        return pedidosPage.map(PedidoDtoMapper::toDto);
     }
 
     @Override

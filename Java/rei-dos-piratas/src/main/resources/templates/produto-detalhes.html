@@ -82,6 +82,15 @@
                             <span class="text-gray-500" th:text="#{common.categoria}">Categoria</span>
                             <span class="font-medium text-gray-800" th:text="${produto.categoria}">-</span>
                         </div>
+                        <div th:unless="${#strings.isEmpty(produto.generosNomes)}" class="flex justify-between col-span-2 border-b border-gray-200 py-1.5">
+                            <span class="text-gray-500" th:text="#{common.generos}">Gêneros</span>
+                            <span class="font-medium text-gray-800 text-right" th:text="${produto.generosNomes}">-</span>
+                        </div>
+                        <div th:if="${produto.serieNome != null}" class="flex justify-between col-span-2 border-b border-gray-200 py-1.5">
+                            <span class="text-gray-500" th:text="#{produtos.filtro.serie}">Série</span>
+                            <a th:href="@{/web/produtos(serie=${produto.serieId})}" class="font-medium text-blue-700 underline text-right"
+                               th:text="${produto.serieNome + (produto.numeroVolume == null ? '' : ', volume ' + produto.numeroVolume)}">-</a>
+                        </div>
                         <div class="flex justify-between col-span-2 border-b border-gray-200 py-1.5">
                             <span class="text-gray-500">Condição</span>
                             <span class="font-medium text-gray-800" th:text="${produto.condicao}">-</span>
@@ -161,7 +170,7 @@
                                 class="flex-1 px-4 py-2.5 bg-green-600 text-white font-bold rounded-xl hover:bg-green-700 transition">
                             Adicionar ao carrinho</button>
                     </form>
-                    <sec:authorize access="hasRole('PRODUTO_WRITE')">
+                    <th:block sec:authorize="hasRole('PRODUTO_WRITE')">
                         <a th:href="@{/web/produtos/{id}/editar(id=${produto.id})}"
                            class="block w-full text-center px-4 py-2.5 bg-yellow-400 text-gray-900 font-bold rounded-xl hover:bg-yellow-500 transition"
                            th:text="#{produto.detalhes.acao.editar}">Editar Produto</a>
@@ -173,7 +182,7 @@
                         <button type="button" id="btnExcluir" th:if="${produto.ativo}"
                                 class="block w-full text-center px-4 py-2.5 border-2 border-red-400 text-red-600 font-bold rounded-xl hover:bg-red-50 transition"
                                 th:text="#{produto.detalhes.acao.excluir}">Desativar</button>
-                    </sec:authorize>
+                    </th:block>
                     <a th:href="@{/web/produtos}"
                        class="block w-full text-center px-4 py-2.5 border border-gray-300 text-gray-700 rounded-xl hover:bg-gray-50 transition text-sm"
                        th:text="#{produto.detalhes.acao.voltar}">← Voltar</a>
@@ -184,7 +193,7 @@
     </div>
 
     <!-- Modal de confirmação de exclusão -->
-    <div id="modalExcluir" class="fixed inset-0 bg-black bg-opacity-60 hidden items-center justify-center z-50 p-4">
+    <div id="modalExcluir" sec:authorize="hasRole('PRODUTO_WRITE')" class="fixed inset-0 bg-black bg-opacity-60 hidden items-center justify-center z-50 p-4">
         <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full">
             <div class="p-6">
                 <div class="flex items-center gap-3 mb-4">
@@ -218,7 +227,7 @@
 
 <div th:replace="~{fragments.html :: footer}"></div>
 
-<script>
+<script sec:authorize="hasRole('PRODUTO_WRITE')">
     const modal = document.getElementById('modalExcluir');
     const btnExcluir = document.getElementById('btnExcluir');
     const btnCancelar = document.getElementById('btnCancelar');

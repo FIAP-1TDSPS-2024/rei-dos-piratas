@@ -2,13 +2,16 @@ package br.com.fiap.rei_dos_piratas.domain.entity.cupom;
 
 import br.com.fiap.rei_dos_piratas.domain.Enum.CategoriaEnum;
 import br.com.fiap.rei_dos_piratas.domain.Enum.CondicaoEnum;
+import br.com.fiap.rei_dos_piratas.domain.entity.Genero;
 import br.com.fiap.rei_dos_piratas.domain.entity.ItemProdutoPedido;
+import br.com.fiap.rei_dos_piratas.domain.entity.Produto;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 
 import static br.com.fiap.rei_dos_piratas.domain.entity.cupom.CampoRegraCupom.*;
 import static br.com.fiap.rei_dos_piratas.domain.entity.cupom.CupomFixture.*;
@@ -47,6 +50,21 @@ class OperadorRegraCupomTest {
     @CsvSource({"'80;100', true", "'50;80', true", "'80.01;100', false", "'10;79.99', false"})
     void entreIncluiAsBordas(String valor, boolean esperado) {
         assertThat(avalia(PEDIDO_SUBTOTAL, ENTRE, valor)).isEqualTo(esperado);
+    }
+
+    /** Produto de AVENTURA (principal) que também é ACAO. */
+    @ParameterizedTest
+    @CsvSource({
+            "IGUAL, ACAO, true", "IGUAL, acao, true", "IGUAL, AVENTURA, true", "IGUAL, DRAMA, false",
+            "DIFERENTE, ACAO, false", "DIFERENTE, DRAMA, true",
+            "EM_LISTA, DRAMA;ACAO, true", "EM_LISTA, DRAMA;ESPORTE, false",
+            "FORA_DA_LISTA, DRAMA;ACAO, false", "FORA_DA_LISTA, DRAMA;ESPORTE, true"
+    })
+    void generoOlhaTodosOsGenerosDoProduto(OperadorRegraCupom operador, String valor, boolean esperado) {
+        Produto produto = produto(7L, CategoriaEnum.AVENTURA, CondicaoEnum.NOVO, "Oda", "40.00", null);
+        produto.setGeneros(List.of(new Genero(1L, "ACAO", "Ação"), new Genero(2L, "AVENTURA", "Aventura")));
+
+        assertThat(regra(PRODUTO_GENERO, operador, valor).avaliar(contexto(), item(produto, 1))).isEqualTo(esperado);
     }
 
     @Test

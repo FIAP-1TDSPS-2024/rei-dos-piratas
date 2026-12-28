@@ -1,5 +1,6 @@
 package br.com.fiap.rei_dos_piratas.domain.entity.cupom;
 
+import java.util.Collection;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Locale;
@@ -14,7 +15,9 @@ public enum TipoDadoRegraCupom {
     NUMERO,
     DATA,
     BOOLEANO,
-    ENUM;
+    ENUM,
+    /** Códigos dos gêneros do produto (vários por produto); o valor da regra é um código cadastrado. */
+    GENERO;
 
     /** Converte o texto gravado na regra. Devolve {@code null} se o texto não for válido para o tipo. */
     public Object converter(String texto, Class<? extends Enum<?>> tipoEnum) {
@@ -32,6 +35,7 @@ public enum TipoDadoRegraCupom {
                     case "false" -> Boolean.FALSE;
                     default -> null;
                 };
+                case GENERO -> limpo.toUpperCase(Locale.ROOT);
                 case ENUM -> constanteDoEnum(tipoEnum, limpo);
             };
         } catch (RuntimeException e) {
@@ -53,6 +57,8 @@ public enum TipoDadoRegraCupom {
             case TEXTO -> normalizarTexto(a).equals(normalizarTexto(b));
             case NUMERO, DATA -> comparar(a, b) == 0;
             case BOOLEANO, ENUM -> a.equals(b);
+            // O campo traz todos os gêneros do produto: basta um deles
+            case GENERO -> ((Collection<?>) a).contains(b);
         };
     }
 

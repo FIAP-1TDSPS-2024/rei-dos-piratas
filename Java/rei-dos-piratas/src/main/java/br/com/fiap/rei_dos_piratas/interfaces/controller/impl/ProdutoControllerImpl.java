@@ -1,13 +1,17 @@
 package br.com.fiap.rei_dos_piratas.interfaces.controller.impl;
 
+import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.SugestaoPesquisaOutDto;
+import br.com.fiap.rei_dos_piratas.domain.entity.ResultadoPesquisa;
 import br.com.fiap.rei_dos_piratas.application.service.FuncionarioService;
 import br.com.fiap.rei_dos_piratas.application.service.ProdutoService;
 import br.com.fiap.rei_dos_piratas.application.service.UrlUploadGerada;
 import br.com.fiap.rei_dos_piratas.domain.entity.Funcionario;
+import br.com.fiap.rei_dos_piratas.domain.entity.FiltroProduto;
 import br.com.fiap.rei_dos_piratas.domain.entity.Page;
 import br.com.fiap.rei_dos_piratas.domain.entity.Produto;
 import br.com.fiap.rei_dos_piratas.interfaces.mapper.negocio.ProdutoDtoMapper;
 import br.com.fiap.rei_dos_piratas.interfaces.controller.ProdutoController;
+import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.GeneroOutDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.ProdutoInDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.ProdutoOutDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.UrlPreassinadaOutDto;
@@ -33,22 +37,14 @@ public class ProdutoControllerImpl implements ProdutoController {
     }
 
     @Override
-    public Page<ProdutoOutDto> findAll(int pageNumber, int pageSize) {
-
-        Page<Produto> produtosPage = this.service.findAll(pageNumber, pageSize);
-
-        List<ProdutoOutDto> produtos = produtosPage
-                .pageItems()
-                .stream()
-                .map(this::paraDto)
-                .toList();
-
-        return new Page<ProdutoOutDto>(
-                produtosPage.numberOfPages(),
-                produtosPage.pageNumber(),
-                produtos);
+    public ResultadoPesquisa<ProdutoOutDto> pesquisar(FiltroProduto filtro, int pageNumber, int pageSize) {
+        return this.service.pesquisar(filtro, pageNumber, pageSize).map(this::paraDto);
     }
 
+    @Override
+    public List<GeneroOutDto> listarGeneros() {
+        return this.service.listarGeneros().stream().map(ProdutoDtoMapper::toDto).toList();
+    }
 
     @Override
     public ProdutoOutDto create(ProdutoInDto produto) {
@@ -63,8 +59,8 @@ public class ProdutoControllerImpl implements ProdutoController {
     }
 
     @Override
-    public ProdutoOutDto update(Produto produto) {
-        Produto produtoAtualizado = this.service.update(produto);
+    public ProdutoOutDto update(ProdutoInDto produto) {
+        Produto produtoAtualizado = this.service.update(ProdutoDtoMapper.toEntity(produto));
         return paraDto(produtoAtualizado);
     }
 
@@ -74,10 +70,19 @@ public class ProdutoControllerImpl implements ProdutoController {
     }
 
     @Override
-    public Page<ProdutoOutDto> listarDesativados(int pageNumber, int pageSize) {
-        Page<Produto> desativados = this.service.listarDesativados(pageNumber, pageSize);
-        return new Page<>(desativados.numberOfPages(), desativados.pageNumber(),
-                desativados.pageItems().stream().map(this::paraDto).toList());
+    public ResultadoPesquisa<ProdutoOutDto> listarDesativados(FiltroProduto filtro, int pageNumber, int pageSize) {
+        return this.service.listarDesativados(filtro, pageNumber, pageSize).map(this::paraDto);
+    }
+
+    @Override
+    public List<String> sugerirAutores(String trecho) {
+        return this.service.sugerirAutores(trecho);
+    }
+
+    @Override
+    public List<SugestaoPesquisaOutDto> sugerirTitulos(String trecho) {
+        return this.service.sugerirTitulos(trecho).stream()
+                .map(sugestao -> new SugestaoPesquisaOutDto(sugestao.tipo(), sugestao.id(), sugestao.nome())).toList();
     }
 
     /** DTO com a URL de exibição da imagem (o produto guarda só a chave). */

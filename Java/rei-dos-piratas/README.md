@@ -20,7 +20,7 @@ O objetivo, o escopo e o diagrama de arquitetura estão no [README principal](..
 | Spring Cloud | 2023.0.5 (OpenFeign) |
 | Spring Cloud AWS | 3.2.1 (SQS) |
 | Banco | PostgreSQL 18 · H2 em modo PostgreSQL nos testes |
-| Migrations | Flyway (`src/main/resources/db.migracao`) |
+| Migrations | Flyway (`src/main/resources/db.migracao` e, só para PostgreSQL, `db.migracao-postgresql`) |
 | Autenticação | JWT (jjwt 0.12.5) + refresh token + sessões persistidas |
 | Documentação | springdoc-openapi 2.6 (Swagger UI) |
 | Logs | Logback + logstash-logback-encoder 8.0 (JSON) |
@@ -74,12 +74,16 @@ As variáveis de ambiente podem ficar num arquivo `.env`. O `compose.yaml` já o
 
 - O schema é gerenciado só pelo Flyway (`ddl-auto=validate`), e os mesmos scripts rodam em PostgreSQL e no H2 dos testes.
 - Nunca edite uma migration já aplicada: crie a próxima `V<n>__descricao.SQL`.
+- A numeração é única para as duas pastas. `db.migracao-postgresql` guarda o que o H2 dos testes não aceita (hoje só a `V67`, com os índices trigram).
+- A `V67` executa `CREATE EXTENSION IF NOT EXISTS pg_trgm`: o usuário do Flyway precisa de `CREATE` no banco, ou um administrador cria a extensão antes do deploy.
 - Para validar as migrations num PostgreSQL real, use uma base **vazia e exclusiva de teste**, nunca a de produção:
 
 ```bash
 ./mvnw test -Dtest=DatabaseMigrationIntegrationTest -Dspring.profiles.active=postgresql-test
 # requer TEST_DB_URL, TEST_DB_USER e TEST_DB_PASSWORD
 ```
+
+- O GitHub Actions roda isso a cada push na `main` e em todo pull request (`.github/workflows/testes-postgresql.yml`), num PostgreSQL 18 descartável, junto com os testes de pesquisa. O `ProdutoPesquisaParecidaPostgresTest` (erro de digitação) só roda nesse perfil: no H2 ele é ignorado.
 
 ### Testes
 
@@ -138,15 +142,61 @@ Os erros seguem o `GlobalExceptionHandler`:
 
 | Método | Endpoint | Acesso | Descrição |
 |---|---|---|---|
-| GET | `/produtos` | público | Lista os produtos **ativos** (paginado) |
+| GET | `/produtos` | público | Pesquisa os produtos **ativos** (paginado). Sem parâmetros, lista todos na ordem de cadastro. Ver [Pesquisa](#pesquisa-de-produtos) |
+| GET | `/produtos/generos` | público | Gêneros cadastrados (`codigo` e `nome`), para montar o filtro |
+| POST | `/produtos/generos` | `PRODUTO_WRITE` | Cadastra um gênero. Corpo `{"nome": "Ficção científica"}`; o código (`FICCAO_CIENTIFICA`) é gerado do nome (`201`). Nome repetido (sem diferenciar acento e maiúscula): `400` |
+| PUT | `/produtos/generos/{codigo}` | `PRODUTO_WRITE` | Troca só o nome exibido; o código não muda |
+| GET | `/produtos/series` | público | Séries cadastradas (`id` e `nome`), em ordem alfabética |
+| POST | `/produtos/series` | `PRODUTO_WRITE` | Cadastra uma série. Corpo `{"nome": "One Piece"}` (`201`). Nome repetido (sem diferenciar acento e maiúscula): `400` |
+| PUT | `/produtos/series/{id}` | `PRODUTO_WRITE` | Troca o nome da série |
+| GET | `/produtos/autores?busca=od` | público | Até 10 autores de produtos ativos com esse trecho no nome (2 letras ou mais), para completar a digitação |
+| GET | `/produtos/sugestoes?busca=nar` | público | Até 8 sugestões (`tipo`, `id` e `nome`) com todas as palavras no **nome** (2 letras ou mais), para o autocomplete da barra de pesquisa. Primeiro as séries com produto ativo (`tipo` = `SERIE`, `id` da série), depois os produtos ativos (`PRODUTO`) que não são volumes dessas séries. Em cada grupo, os que começam pelo texto vêm antes, e o "Volume 2" antes do "Volume 10" |
 | GET | `/produtos/{id}` | público | Busca um produto |
 | GET | `/produtos/imagem/visualizar?key={key}` | público | URL pré-assinada (2 h) para ver uma imagem de produto. Só aceita chaves `produtos/<uuid>/imagem.<png\|jpg\|webp>`: outra key responde `400` |
 | POST | `/produtos/imagem/upload` | `PRODUTO_WRITE` | Corpo `{"content_type": "image/png"}` (PNG, JPEG ou WEBP). Devolve `key` e `url` (PUT, 5 min, presa ao `Content-Type`) para enviar a imagem direto ao S3. Formato não suportado: `400`; S3 indisponível ou bucket não configurado: `502` |
 | POST | `/produtos` | `PRODUTO_WRITE` | Cria um produto. `informacao_fiscal_id` (perfil fiscal) é obrigatório |
-| PUT | `/produtos` | `PRODUTO_WRITE` | Atualiza um produto (também exige `informacao_fiscal_id`) |
-| GET | `/produtos/desativados` | `PRODUTO_WRITE` | Lista os produtos desativados (paginado; `204` se não houver) |
+| PUT | `/produtos` | `PRODUTO_WRITE` | Atualiza um produto, com o mesmo corpo do `POST` mais o `id` (também exige `informacao_fiscal_id`). Quem cadastrou e o `ativo` não mudam por aqui |
+| GET | `/produtos/desativados` | `PRODUTO_WRITE` | Pesquisa os produtos desativados com `busca`, `autor`, `genero`, `ordenarPor` e `direcao` (paginado; `204` se não houver) |
 | PUT | `/produtos/{id}/reativar` | `PRODUTO_WRITE` | Devolve o produto à loja (`204`; repetir não é erro; id inexistente: `404`) |
 | DELETE | `/produtos/{id}` | `PRODUTO_WRITE` | **Desativa** o produto (não apaga): sai da listagem e das vendas novas, mas continua nos pedidos, carrinhos e devoluções. Repetir não é erro; id inexistente: `404` |
+
+### Pesquisa de produtos
+
+`GET /produtos?busca=one piece&autor=oda&genero=AVENTURA&precoMin=20&precoMax=80&ordenarPor=PRECO&direcao=ASC`
+
+| Parâmetro | Regra |
+|---|---|
+| `busca` | 2 a 100 caracteres. Todas as palavras precisam aparecer no nome ou na descrição, em qualquer ordem, inteiras ou em parte |
+| `autor` | Trecho do nome do autor (até 100 caracteres) |
+| `genero` | Código de um gênero; repita o parâmetro para vários (`genero=ACAO&genero=DRAMA`). Acha o produto que tem **pelo menos um** deles, não só como principal |
+| `serie` | Id da série. Sem `ordenarPor`, os volumes vêm em ordem de número (os sem número, no fim). Série que não existe responde `400` |
+| `precoMin`, `precoMax` | Limites incluídos; não negativos, e o mínimo não passa do máximo |
+| `condicao` | `NOVO` ou `USADO` |
+| `emPromocao` | `true`: só com `preco_original` acima do `preco` |
+| `emEstoque` | `true`: só com estoque |
+| `ordenarPor` | `PRECO`, `AUTOR` ou `GENERO` (gênero principal) |
+| `direcao` | `ASC` (padrão) ou `DESC` |
+| `pageNumber`, `pageSize` | `pageSize` acima de 100 vale 100; página negativa ou tamanho menor que 1 respondem `400` |
+
+- Acento e maiúscula não fazem diferença: `edicao` acha "Edição". `%` e `_` são texto comum.
+- Todos os filtros são opcionais e se combinam. Filtro inválido responde `400`; sem resultado, `204`.
+- A resposta traz `total_items`, o total de produtos da pesquisa (as outras listas paginadas também).
+- **Erro de digitação:** se nada tiver o texto pedido, a pesquisa tenta grafias parecidas (`narto` acha "Naruto") e responde com o cabeçalho `X-Busca-Aproximada: true`. Sem `ordenarPor`, o mais parecido vem antes. Só vale para palavras de 4 letras ou mais e só no PostgreSQL (`pg_trgm`); erros maiores, como `peice` por `piece`, não são achados.
+
+### Gêneros do produto
+
+- Um produto tem vários gêneros (tabelas `GENEROS` e `PRODUTO_GENERO`). `categoria` é o gênero **principal** e sempre faz parte da lista.
+- Leitura: `"generos": [{"codigo": "ACAO", "nome": "Ação"}]`. Escrita (`POST`/`PUT /produtos`): `"generos": ["ACAO", "DRAMA"]`.
+- Sem `generos` na requisição, o cadastro usa só o principal e a edição mantém os gêneros atuais. Lista vazia deixa só o principal. Código que não existe responde `400`.
+- Gênero cadastrado pelo painel ou pela API vale como gênero adicional. Para ser o **principal**, precisa também existir em `CategoriaEnum`. Não há exclusão de gênero.
+- Nas condições de cupom, `PRODUTO_GENERO` olha todos os gêneros do produto e `PRODUTO_CATEGORIA`, só o principal.
+
+### Série do produto
+
+- Opcional: um produto pode ter uma série (tabela `SERIES`) e, com ela, o número do volume (de 1 a 9999). Volume sem série responde `400`.
+- Leitura: `"serie": {"id": 5, "nome": "One Piece"}, "numero_volume": 100` (os dois nulos sem série). Escrita (`POST`/`PUT /produtos`): `"serie_id": 5, "numero_volume": 100`.
+- Na edição, sem `serie_id` a série e o volume atuais ficam como estão; `"serie_id": 0` tira o produto da série. Ao informar `serie_id`, mande também o `numero_volume`: sem ele, o produto fica sem número.
+- Não há exclusão de série. Produtos cadastrados antes da `V69` começam sem série.
 
 ### Produto desativado
 
@@ -357,6 +407,7 @@ Respostas do `POST /pedidos` com cartão:
 
 - **Público:**
   - `/web/produtos`, a vitrine;
+  - barra de pesquisa no cabeçalho de todas as telas: busca por nome ou descrição, com sugestão de títulos durante a digitação (clicar, ou setas e Enter, abre o produto ou, na sugestão "Naruto (série)", a vitrine só com os volumes dela; Enter sem escolher pesquisa o texto), e o botão "Filtros", que abre o menu com autor (com sugestões), gêneros, preço, condição, promoção, estoque e ordenação. É um formulário GET para `/web/produtos`: funciona sem JavaScript (`assets/pesquisa.js` só faz as sugestões e fecha o menu), e a paginação mantém os filtros;
   - `/web/login`;
   - `/web/cadastro`, a criação de conta de cliente. Ao concluir, o cliente recebe um e-mail com o link de confirmação (`/web/cadastro/confirmar?token=...`, válido por 24 horas) e só consegue entrar depois de abri-lo. Cadastro não confirmado em `CADASTRO_PENDENTE_DIAS_EXPIRACAO` dias (padrão `7`) é apagado e o e-mail pode ser cadastrado de novo;
   - `/web/cadastro/confirmacao`, o aviso de link enviado ou inválido, com o formulário para pedir um novo link;
@@ -376,7 +427,9 @@ Respostas do `POST /pedidos` com cartão:
 - **Funcionário:**
   - `/web/informacoes-fiscais`, o cadastro dos perfis fiscais (o produto escolhe um perfil no formulário);
   - `/web/cupons`, o cadastro dos cupons (`CUPOM_WRITE`): condições em grupos montadas no formulário (`assets/cupom-regras.js`), datas no horário de Brasília, desativar/reativar;
-  - `/web/produtos/desativados`, os produtos desativados, com o botão "Reativar";
+  - `/web/produtos/desativados`, os produtos desativados, com pesquisa própria e o botão "Reativar";
+  - `/web/produtos/generos/editar`, o cadastro e a troca de nome dos gêneros (`PRODUTO_WRITE`);
+  - `/web/produtos/series/editar`, o cadastro e a troca de nome das séries (`PRODUTO_WRITE`);
   - `/web/produtos/novo|editar|excluir`, a gestão de produtos. A imagem é escolhida no formulário e enviada direto ao S3 (`assets/produto-imagem.js`: PNG, JPEG ou WEBP até 5 MB; salvar fica bloqueado durante o envio);
   - `/web/pedidos`, o painel de envio (o detalhe mostra pagamento, estornos e cancelamento);
   - `/web/devolucoes`, onde o funcionário aprova, recusa, paga o frete de retorno e conclui com estorno.

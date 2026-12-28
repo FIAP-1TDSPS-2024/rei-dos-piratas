@@ -7,6 +7,8 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * Formulário mutável para binding Thymeleaf.
@@ -34,6 +36,15 @@ public class ProdutoWebForm {
     private CondicaoEnum condicao;
     private Long funcionarioId;
     private Long informacaoFiscalId;
+    /** Códigos dos gêneros além do principal ({@code categoria}); nulo = não veio no formulário. */
+    private List<String> generos;
+    /** 0 = sem série, a opção em branco do formulário. */
+    private Long serieId;
+    private Integer numeroVolume;
+    /** Só para exibir no detalhe. */
+    private String serieNome;
+    /** Só para exibir no detalhe. */
+    private String generosNomes;
     /** Só para exibir no detalhe. */
     private String informacaoFiscalNome;
     /** Só para exibir a imagem atual (URL pré-assinada); não volta no POST nem é gravada. */
@@ -62,6 +73,13 @@ public class ProdutoWebForm {
         form.setInformacaoFiscalId(dto.informacaoFiscalId());
         form.setInformacaoFiscalNome(dto.informacaoFiscalNome());
         form.setAtivo(dto.ativo());
+        form.setGeneros(dto.generos().stream().map(GeneroOutDto::codigo).toList());
+        form.setGenerosNomes(dto.generos().stream().map(GeneroOutDto::nome).collect(Collectors.joining(", ")));
+        if (dto.serie() != null) {
+            form.setSerieId(dto.serie().id());
+            form.setSerieNome(dto.serie().nome());
+        }
+        form.setNumeroVolume(dto.numeroVolume());
         return form;
     }
 
@@ -69,7 +87,7 @@ public class ProdutoWebForm {
         return new ProdutoInDto(
                 id, nome, descricao, autor, categoria, enderecoImagem,
                 preco, precoOriginal, estoque, altura, largura,
-                profundidade, peso, condicao, funcionarioId, informacaoFiscalId
+                profundidade, peso, condicao, funcionarioId, informacaoFiscalId, generos, serieId, numeroVolume
         );
     }
 }

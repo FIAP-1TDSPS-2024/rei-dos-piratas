@@ -8,7 +8,6 @@ import br.com.fiap.rei_dos_piratas.interfaces.controller.EnderecoController;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.endereco.EnderecoInDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.endereco.EnderecoOutDto;
 
-import java.util.List;
 
 public class EnderecoControllerImpl implements EnderecoController {
 
@@ -22,16 +21,7 @@ public class EnderecoControllerImpl implements EnderecoController {
     public Page<EnderecoOutDto> findAll(int pageNumber, int pageSize) {
         Page<Endereco> enderecosPage = this.service.findAll(pageNumber, pageSize);
 
-        List<EnderecoOutDto> produtos = enderecosPage
-                .pageItems()
-                .stream()
-                .map(EnderecoDtoMapper::toDto)
-                .toList();
-
-        return new Page<EnderecoOutDto>(
-                enderecosPage.numberOfPages(),
-                enderecosPage.pageNumber(),
-                produtos);
+        return enderecosPage.map(EnderecoDtoMapper::toDto);
     }
 
     @Override

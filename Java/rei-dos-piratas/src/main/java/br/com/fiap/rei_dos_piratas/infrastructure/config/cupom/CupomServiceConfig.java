@@ -1,5 +1,6 @@
 package br.com.fiap.rei_dos_piratas.infrastructure.config.cupom;
 
+import br.com.fiap.rei_dos_piratas.domain.repository.GeneroRepository;
 import br.com.fiap.rei_dos_piratas.application.service.CupomService;
 import br.com.fiap.rei_dos_piratas.application.service.UsuarioAtualService;
 import br.com.fiap.rei_dos_piratas.application.service.impl.CupomServiceImpl;
@@ -18,8 +19,8 @@ public class CupomServiceConfig {
 
     @Bean
     public CupomService cupomService(CupomRepository repository, CatalogoRegraCupomRepository catalogo,
-                                     UsuarioAtualService usuarioAtual, Validator validator) {
-        return new CupomServiceImpl(repository, catalogo, usuarioAtual, validator, Clock.systemUTC());
+                                     GeneroRepository generos, UsuarioAtualService usuarioAtual, Validator validator) {
+        return new CupomServiceImpl(repository, catalogo, generos, usuarioAtual, validator, Clock.systemUTC());
     }
 
     @Bean

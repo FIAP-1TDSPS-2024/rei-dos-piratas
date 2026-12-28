@@ -1,17 +1,25 @@
 package br.com.fiap.rei_dos_piratas.infrastructure.api_rest;
 
-import static org.mockito.Mockito.verify;
-import br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException;
-import br.com.fiap.rei_dos_piratas.domain.exceptions.ArmazenamentoArquivoException;
+import br.com.fiap.rei_dos_piratas.domain.Enum.TipoSugestaoEnum;
+import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.SerieOutDto;
+import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.SugestaoPesquisaOutDto;
 import br.com.fiap.rei_dos_piratas.domain.Enum.CategoriaEnum;
 import br.com.fiap.rei_dos_piratas.domain.Enum.CondicaoEnum;
+import br.com.fiap.rei_dos_piratas.domain.Enum.DirecaoOrdenacaoEnum;
+import br.com.fiap.rei_dos_piratas.domain.Enum.OrdenacaoProdutoEnum;
+import br.com.fiap.rei_dos_piratas.domain.entity.FiltroProduto;
+import br.com.fiap.rei_dos_piratas.domain.entity.Genero;
 import br.com.fiap.rei_dos_piratas.domain.entity.Page;
 import br.com.fiap.rei_dos_piratas.domain.entity.Produto;
+import br.com.fiap.rei_dos_piratas.domain.entity.ResultadoPesquisa;
+import br.com.fiap.rei_dos_piratas.domain.exceptions.ArmazenamentoArquivoException;
+import br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException;
 import br.com.fiap.rei_dos_piratas.interfaces.controller.ProdutoController;
+import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.GeneroOutDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.ProdutoInDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.ProdutoOutDto;
-import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.UrlPreassinadaOutDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.UploadImagemProdutoOutDto;
+import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.UrlPreassinadaOutDto;
 import br.com.fiap.rei_dos_piratas.interfaces.exception.GlobalExceptionHandler;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -30,9 +38,11 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -76,7 +86,7 @@ class ProdutoRestControllerTest {
 
         Page<ProdutoOutDto> produtosPage = new Page<>(1, 0, produtos);
 
-        when(this.produtoController.findAll(0, 10)).thenReturn(produtosPage);
+        when(this.produtoController.pesquisar(FiltroProduto.vazio(), 0, 10)).thenReturn(ResultadoPesquisa.de(produtosPage));
 
         this.mockMvc.perform(get("/produtos")
                         .param("pageNumber", "0")
@@ -295,7 +305,7 @@ class ProdutoRestControllerTest {
                 BigDecimal.valueOf(0.3),
                 CondicaoEnum.NOVO);
 
-        when(this.produtoController.update(any(Produto.class))).thenReturn(produtoOut);
+        when(this.produtoController.update(any(ProdutoInDto.class))).thenReturn(produtoOut);
 
         ObjectMapper mapper = new ObjectMapper();
         mapper.registerModule(new JavaTimeModule());
@@ -330,7 +340,7 @@ class ProdutoRestControllerTest {
         ProdutoOutDto desativado = new ProdutoOutDto(4L, "Produto Desativado Número 01", "Descrição", "Autor",
                 CategoriaEnum.AVENTURA, null, BigDecimal.TEN, BigDecimal.TEN, 1, BigDecimal.ONE, BigDecimal.ONE,
                 BigDecimal.ONE, BigDecimal.ONE, CondicaoEnum.NOVO).comAtivo(false);
-        when(produtoController.listarDesativados(0, 10)).thenReturn(new Page<>(1, 0, List.of(desativado)));
+        when(produtoController.listarDesativados(FiltroProduto.vazio(), 0, 10)).thenReturn(ResultadoPesquisa.de(new Page<>(1, 0, List.of(desativado))));
 
         this.mockMvc.perform(get("/produtos/desativados"))
                 .andExpect(status().isOk())
@@ -349,5 +359,122 @@ class ProdutoRestControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.informacao_fiscal_id", is(3)))
                 .andExpect(jsonPath("$.informacao_fiscal_nome", is("Padrão Shopee")));
+    }
+
+    // ---- Pesquisa ----
+
+    @Test
+    void pesquisaRepassaTodosOsParametros() throws Exception {
+        FiltroProduto filtro = new FiltroProduto("one piece", "oda", "AVENTURA", new BigDecimal("20"), new BigDecimal("80.50"),
+                OrdenacaoProdutoEnum.PRECO, DirecaoOrdenacaoEnum.DESC);
+        when(produtoController.pesquisar(filtro, 1, 20)).thenReturn(ResultadoPesquisa.de(new Page<>(2, 1, List.of())));
+
+        mockMvc.perform(get("/produtos").param("busca", "one piece").param("autor", "oda").param("genero", "AVENTURA")
+                        .param("precoMin", "20").param("precoMax", "80.50").param("ordenarPor", "PRECO")
+                        .param("direcao", "DESC").param("pageNumber", "1").param("pageSize", "20"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page_number").value(1));
+    }
+
+    @Test
+    void pesquisaAceitaVariosGenerosCondicaoPromocaoEEstoque() throws Exception {
+        FiltroProduto filtro = new FiltroProduto(null, null, List.of("ACAO", "DRAMA"), null, null, CondicaoEnum.USADO,
+                true, true, null, null);
+        when(produtoController.pesquisar(filtro, 0, 10)).thenReturn(ResultadoPesquisa.de(new Page<>(3, 0, List.of(), 25L)));
+
+        mockMvc.perform(get("/produtos").param("genero", "ACAO", "DRAMA").param("condicao", "USADO")
+                        .param("emPromocao", "true").param("emEstoque", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total_items").value(25))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().doesNotExist("X-Busca-Aproximada"));
+    }
+
+    @Test
+    void resultadoDeGrafiaParecidaVemMarcadoNoCabecalho() throws Exception {
+        when(produtoController.pesquisar(any(), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt()))
+                .thenReturn(new ResultadoPesquisa<>(new Page<>(1, 0, List.of(), 1L), true));
+
+        mockMvc.perform(get("/produtos").param("busca", "narto")).andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("X-Busca-Aproximada", "true"));
+    }
+
+    @Test
+    void desativadosTambemSaoPesquisados() throws Exception {
+        FiltroProduto filtro = new FiltroProduto("one", "oda", "ACAO", null, null, OrdenacaoProdutoEnum.PRECO, DirecaoOrdenacaoEnum.DESC);
+        when(produtoController.listarDesativados(filtro, 1, 5)).thenReturn(ResultadoPesquisa.de(new Page<>(2, 1, List.of(), 6L)));
+        when(produtoController.listarDesativados(FiltroProduto.vazio(), 0, 10)).thenReturn(ResultadoPesquisa.de(new Page<>(0, 0, List.of(), 0L)));
+
+        mockMvc.perform(get("/produtos/desativados").param("busca", "one").param("autor", "oda").param("genero", "ACAO")
+                        .param("ordenarPor", "PRECO").param("direcao", "DESC").param("pageNumber", "1").param("pageSize", "5"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_items").value(6));
+        mockMvc.perform(get("/produtos/desativados")).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void filtraPorSerieEMostraSerieEVolumeNoProduto() throws Exception {
+        FiltroProduto filtro = new FiltroProduto(null, null, null, null, null, null, false, false, null, null, 5L);
+        ProdutoOutDto volume = new ProdutoOutDto(1L, "Naruto Volume 1", "Descrição do volume", "Kishimoto", CategoriaEnum.ACAO, "x",
+                BigDecimal.TEN, BigDecimal.TEN, 1, null, null, null, null, CondicaoEnum.NOVO).comSerie(new SerieOutDto(5L, "Naruto"), 1);
+        when(produtoController.pesquisar(filtro, 0, 10)).thenReturn(ResultadoPesquisa.de(new Page<>(1, 0, List.of(volume), 1L)));
+
+        mockMvc.perform(get("/produtos").param("serie", "5")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.page_items[0].serie.nome").value("Naruto"))
+                .andExpect(jsonPath("$.page_items[0].numero_volume").value(1));
+    }
+
+    @Test
+    void sugereAutores() throws Exception {
+        when(produtoController.sugerirAutores("od")).thenReturn(List.of("Eiichiro Oda"));
+
+        mockMvc.perform(get("/produtos/autores").param("busca", "od")).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0]").value("Eiichiro Oda"));
+    }
+
+    @Test
+    void sugereTitulosComOIdParaAbrirOProduto() throws Exception {
+        when(produtoController.sugerirTitulos("nar")).thenReturn(List.of(new SugestaoPesquisaOutDto(TipoSugestaoEnum.PRODUTO, 7L, "Naruto Volume 1")));
+
+        mockMvc.perform(get("/produtos/sugestoes").param("busca", "nar")).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].tipo").value("PRODUTO")).andExpect(jsonPath("$[0].id").value(7)).andExpect(jsonPath("$[0].nome").value("Naruto Volume 1"));
+        mockMvc.perform(get("/produtos/sugestoes")).andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+    }
+
+    @Test
+    void pesquisaSemResultadoResponde204() throws Exception {
+        when(produtoController.pesquisar(any(), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt()))
+                .thenReturn(ResultadoPesquisa.de(new Page<>(0, 0, List.of())));
+
+        mockMvc.perform(get("/produtos").param("busca", "inexistente")).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void parametroComValorDeTipoInvalidoResponde400SemRepetirOValor() throws Exception {
+        for (String[] caso : new String[][]{{"ordenarPor", "xyzzy"}, {"direcao", "xyzzy"}, {"precoMin", "xyzzy"}, {"pageSize", "xyzzy"}}) {
+            mockMvc.perform(get("/produtos").param(caso[0], caso[1]))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Valor inválido para o parâmetro '" + caso[0] + "'."));
+        }
+    }
+
+    @Test
+    void listaOsGenerosParaMontarOFiltro() throws Exception {
+        when(produtoController.listarGeneros()).thenReturn(List.of(new GeneroOutDto("ACAO", "Ação")));
+
+        mockMvc.perform(get("/produtos/generos")).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].codigo").value("ACAO"))
+                .andExpect(jsonPath("$[0].nome").value("Ação"));
+    }
+
+    @Test
+    void edicaoAceitaOsGenerosPeloCodigoOuComoVieramNaLeitura() throws Exception {
+        for (String generos : List.of("[\"ACAO\"]", "[{\"codigo\":\"ACAO\",\"nome\":\"Ação\"}]")) {
+            mockMvc.perform(put("/produtos").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"id\":1,\"generos\":" + generos + "}")).andExpect(status().isOk());
+        }
+
+        org.mockito.ArgumentCaptor<ProdutoInDto> produtos = org.mockito.ArgumentCaptor.forClass(ProdutoInDto.class);
+        verify(produtoController, org.mockito.Mockito.times(2)).update(produtos.capture());
+        assertThat(produtos.getAllValues()).allSatisfy(produto ->
+                assertThat(produto.generos()).containsExactly("ACAO"));
     }
 }

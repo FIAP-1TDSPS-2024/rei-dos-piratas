@@ -38,19 +38,111 @@
 <header th:fragment="navbar">
     <!-- Top bar -->
     <div class="bg-yellow-400 shadow-md">
-        <div class="max-w-screen-2xl mx-auto px-4 flex items-center gap-4 py-2">
+        <div class="max-w-screen-2xl mx-auto px-4 flex flex-wrap xl:flex-nowrap items-center gap-x-4 gap-y-2 py-2">
             <!-- Logo -->
             <a th:href="@{/web/produtos}" class="flex items-center gap-2 shrink-0">
                 <span class="text-2xl font-black text-gray-900 tracking-tight">&#9760; Rei dos Piratas</span>
             </a>
 
-            <!-- Slogan -->
-            <div class="flex-1 text-center hidden md:block">
-                <span class="text-sm font-semibold text-gray-800 tracking-wide">Complete sua coleção conosco!</span>
-            </div>
+            <!-- Pesquisa: formulário GET (funciona sem JavaScript e o endereço pode ser compartilhado). Na vitrine, ${filtro}
+                 traz a pesquisa atual; nas outras telas não existe e os campos ficam vazios. -->
+            <form th:action="@{/web/produtos}" method="get" role="search"
+                  class="relative order-last xl:order-none w-full xl:w-auto xl:flex-1 xl:max-w-2xl xl:mx-auto flex">
+                <label for="pesquisa-busca" class="sr-only" th:text="#{produtos.filtro.busca}">Nome ou descrição</label>
+                <input type="search" id="pesquisa-busca" name="busca" th:value="${filtro?.busca}" maxlength="100"
+                       th:placeholder="#{produtos.filtro.placeholder}" autocomplete="off" data-sugerir-titulo
+                       role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="pesquisa-titulos"
+                       class="flex-1 min-w-0 px-4 py-2 rounded-l-lg border border-gray-300 bg-white text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-gray-900">
+                <!-- Preenchida pelo pesquisa.js -->
+                <ul id="pesquisa-titulos" role="listbox" th:attr="aria-label=#{produtos.filtro.sugestoes},data-rotulo-serie=#{produtos.filtro.sugestoes.serie}" hidden
+                    class="absolute left-0 right-0 top-full mt-2 z-50 py-1 bg-white border border-gray-200 rounded-xl shadow-xl text-sm text-gray-900"></ul>
+                <details data-menu-filtros>
+                    <summary class="list-none [&::-webkit-details-marker]:hidden h-full flex items-center gap-1.5 px-3 cursor-pointer select-none bg-white border-y border-r border-gray-300 text-sm font-semibold text-gray-700 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-900">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5h18M6 12h12M10 19h4"/>
+                        </svg>
+                        <span th:text="#{produtos.filtro.titulo}">Filtros</span>
+                        <span th:if="${filtro != null and filtro.quantidade > 0}" data-filtros-ativos th:text="${filtro.quantidade}"
+                              class="px-1.5 rounded-full bg-gray-900 text-yellow-400 text-xs">0</span>
+                    </summary>
+                    <div class="absolute left-0 right-0 top-full mt-2 z-50 max-h-[75vh] overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-xl p-4 text-gray-900">
+                        <div class="grid grid-cols-2 gap-3">
+                            <div class="col-span-2">
+                                <label for="pesquisa-autor" class="block text-xs font-semibold text-gray-600 mb-1" th:text="#{produtos.filtro.autor}">Autor</label>
+                                <input type="text" id="pesquisa-autor" name="autor" th:value="${filtro?.autor}" maxlength="100"
+                                       autocomplete="off" list="pesquisa-autores" data-sugerir-autor class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400">
+                                <datalist id="pesquisa-autores"></datalist>
+                            </div>
+                            <!-- Só na vitrine de uma série, para dar para tirá-la da pesquisa -->
+                            <label th:if="${serieFiltrada != null}" class="col-span-2 inline-flex items-center gap-1.5 text-sm">
+                                <input type="checkbox" name="serie" th:value="${serieFiltrada.id}" checked>
+                                <span th:text="#{produtos.filtro.serie} + ': ' + ${serieFiltrada.nome}">Série: One Piece</span>
+                            </label>
+                            <fieldset class="col-span-2">
+                                <legend class="block text-xs font-semibold text-gray-600 mb-1" th:text="#{produtos.filtro.generos}">Gêneros (qualquer um dos marcados)</legend>
+                                <div class="flex flex-wrap gap-x-4 gap-y-1.5 max-h-32 overflow-y-auto">
+                                    <label th:each="g : ${generosDoMenu}" class="inline-flex items-center gap-1.5 text-sm">
+                                        <input type="checkbox" name="genero" th:value="${g.codigo}"
+                                               th:checked="${filtro != null and filtro.toFiltro().generos().contains(g.codigo)}">
+                                        <span th:text="${g.nome}">Gênero</span>
+                                    </label>
+                                </div>
+                            </fieldset>
+                            <div>
+                                <label for="pesquisa-preco-min" class="block text-xs font-semibold text-gray-600 mb-1" th:text="#{produtos.filtro.precoMin}">Preço mínimo</label>
+                                <input type="number" id="pesquisa-preco-min" name="precoMin" min="0" step="0.01" th:value="${filtro?.precoMin}" placeholder="R$" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400">
+                            </div>
+                            <div>
+                                <label for="pesquisa-preco-max" class="block text-xs font-semibold text-gray-600 mb-1" th:text="#{produtos.filtro.precoMax}">Preço máximo</label>
+                                <input type="number" id="pesquisa-preco-max" name="precoMax" min="0" step="0.01" th:value="${filtro?.precoMax}" placeholder="R$" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400">
+                            </div>
+                            <div>
+                                <label for="pesquisa-condicao" class="block text-xs font-semibold text-gray-600 mb-1" th:text="#{produtos.filtro.condicao}">Condição</label>
+                                <select id="pesquisa-condicao" name="condicao" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400">
+                                    <option value="" th:text="#{produtos.filtro.todas}">Todas</option>
+                                    <option th:each="c : ${T(br.com.fiap.rei_dos_piratas.domain.Enum.CondicaoEnum).values()}" th:value="${c.name()}" th:selected="${c == filtro?.condicao}" th:text="#{${'produtos.filtro.condicao.' + c.name()}}">Novo</option>
+                                </select>
+                            </div>
+                            <div class="flex flex-col justify-end gap-1.5 text-sm">
+                                <label class="inline-flex items-center gap-1.5">
+                                    <input type="checkbox" name="emPromocao" value="true" th:checked="${filtro != null and filtro.emPromocao}">
+                                    <span th:text="#{produtos.filtro.emPromocao}">Em promoção</span>
+                                </label>
+                                <label class="inline-flex items-center gap-1.5">
+                                    <input type="checkbox" name="emEstoque" value="true" th:checked="${filtro != null and filtro.emEstoque}">
+                                    <span th:text="#{produtos.filtro.emEstoque}">Em estoque</span>
+                                </label>
+                            </div>
+                            <div>
+                                <label for="pesquisa-ordem" class="block text-xs font-semibold text-gray-600 mb-1" th:text="#{produtos.filtro.ordenarPor}">Ordenar por</label>
+                                <select id="pesquisa-ordem" name="ordenarPor" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400">
+                                    <option value="" th:text="${serieFiltrada != null} ? #{produtos.filtro.ordem.volume} : #{produtos.filtro.ordem.padrao}">Ordem de cadastro</option>
+                                    <option th:each="o : ${T(br.com.fiap.rei_dos_piratas.domain.Enum.OrdenacaoProdutoEnum).values()}" th:value="${o.name()}" th:selected="${o == filtro?.ordenarPor}" th:text="#{${'produtos.filtro.ordem.' + o.name()}}">Preço</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label for="pesquisa-direcao" class="block text-xs font-semibold text-gray-600 mb-1" th:text="#{produtos.filtro.direcao}">Sentido</label>
+                                <select id="pesquisa-direcao" name="direcao" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400">
+                                    <option th:each="d : ${T(br.com.fiap.rei_dos_piratas.domain.Enum.DirecaoOrdenacaoEnum).values()}" th:value="${d.name()}" th:selected="${d == filtro?.direcao}" th:text="#{${'produtos.filtro.direcao.' + d.name()}}">Crescente</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="mt-4 flex items-center justify-between">
+                            <a th:href="@{/web/produtos}" class="text-sm text-gray-600 underline hover:text-gray-900" th:text="#{produtos.filtro.limpar}">Limpar filtros</a>
+                            <button type="submit" class="px-5 py-2 bg-yellow-400 hover:bg-yellow-500 font-bold rounded-lg text-sm transition" th:text="#{produtos.filtro.aplicar}">Aplicar</button>
+                        </div>
+                    </div>
+                </details>
+                <button type="submit" class="px-4 rounded-r-lg bg-gray-900 text-yellow-400 hover:bg-gray-800 transition"
+                        th:attr="aria-label=#{produtos.filtro.pesquisar}">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35M17 10.5a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z"/>
+                    </svg>
+                </button>
+            </form>
 
             <!-- Right area -->
-            <div class="flex items-center gap-3 shrink-0 ml-auto">
+            <div class="flex flex-wrap justify-end items-center gap-3 xl:shrink-0 ml-auto">
 
                 <!-- Cliente: Carrinho e Meus pedidos -->
                 <a sec:authorize="hasRole('ENDERECO_MANAGE')"
@@ -173,6 +265,7 @@
             </a>
         </div>
     </div>
+    <script th:src="@{/assets/pesquisa.js}" defer></script>
 </header>
 
 <!-- ===================== FOOTER ===================== -->

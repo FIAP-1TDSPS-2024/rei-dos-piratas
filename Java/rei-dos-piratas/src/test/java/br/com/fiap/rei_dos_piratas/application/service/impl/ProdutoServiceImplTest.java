@@ -1,36 +1,44 @@
 package br.com.fiap.rei_dos_piratas.application.service.impl;
 
-import br.com.fiap.rei_dos_piratas.domain.exceptions.ValidacaoException;
-import br.com.fiap.rei_dos_piratas.domain.repository.InformacaoFiscalRepository;
-import br.com.fiap.rei_dos_piratas.domain.entity.fiscal.*;
-import static org.assertj.core.api.Assertions.assertThatCode;
-import org.mockito.ArgumentCaptor;
+import br.com.fiap.rei_dos_piratas.domain.repository.SerieRepository;
+import br.com.fiap.rei_dos_piratas.domain.entity.Serie;
+import br.com.fiap.rei_dos_piratas.domain.entity.SugestaoPesquisa;
 import br.com.fiap.rei_dos_piratas.application.service.ProdutoService;
+import br.com.fiap.rei_dos_piratas.application.service.UrlUploadGerada;
 import br.com.fiap.rei_dos_piratas.domain.Enum.CategoriaEnum;
 import br.com.fiap.rei_dos_piratas.domain.Enum.CondicaoEnum;
+import br.com.fiap.rei_dos_piratas.domain.entity.FiltroProduto;
 import br.com.fiap.rei_dos_piratas.domain.entity.Funcionario;
+import br.com.fiap.rei_dos_piratas.domain.entity.Genero;
 import br.com.fiap.rei_dos_piratas.domain.entity.Page;
+import br.com.fiap.rei_dos_piratas.domain.entity.Paginacao;
 import br.com.fiap.rei_dos_piratas.domain.entity.Perfil;
 import br.com.fiap.rei_dos_piratas.domain.entity.Produto;
-import br.com.fiap.rei_dos_piratas.domain.exceptions.ResourceNotFoundException;
+import br.com.fiap.rei_dos_piratas.domain.entity.ResultadoPesquisa;
+import br.com.fiap.rei_dos_piratas.domain.entity.fiscal.*;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.ArmazenamentoArquivoException;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException;
+import br.com.fiap.rei_dos_piratas.domain.exceptions.ResourceNotFoundException;
+import br.com.fiap.rei_dos_piratas.domain.exceptions.ValidacaoException;
 import br.com.fiap.rei_dos_piratas.domain.gateway.GatewayArquivo;
+import br.com.fiap.rei_dos_piratas.domain.repository.GeneroRepository;
+import br.com.fiap.rei_dos_piratas.domain.repository.InformacaoFiscalRepository;
 import br.com.fiap.rei_dos_piratas.domain.repository.ProdutoRepository;
-import br.com.fiap.rei_dos_piratas.application.service.UrlUploadGerada;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
 import java.net.URL;
-import java.time.LocalDate;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.NoSuchElementException;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -44,6 +52,9 @@ class ProdutoServiceImplTest {
     private ProdutoRepository produtoRepository;
     private Validator validator;
     private GatewayArquivo gatewayArquivo;
+    private GeneroRepository generoRepository;
+    private SerieRepository serieRepository;
+    private static final Serie NARUTO = new Serie(5L, "Naruto");
     private InformacaoFiscalRepository informacaoFiscalRepository;
 
     @BeforeEach
@@ -55,9 +66,14 @@ class ProdutoServiceImplTest {
         }
         // Imagem já enviada ao S3, salvo quando o teste diz o contrário
         when(gatewayArquivo.existe(anyString())).thenReturn(true);
+        this.serieRepository = mock(SerieRepository.class);
+        when(serieRepository.listAll()).thenReturn(List.of(NARUTO));
+        this.generoRepository = mock(GeneroRepository.class);
+        when(generoRepository.listAll()).thenReturn(java.util.Arrays.stream(CategoriaEnum.values())
+                .map(categoria -> new Genero((long) categoria.ordinal() + 1, categoria.name(), categoria.name())).toList());
         this.informacaoFiscalRepository = mock(InformacaoFiscalRepository.class);
         when(informacaoFiscalRepository.findById(1L)).thenReturn(perfilShopee());
-        this.produtoService = new ProdutoServiceImpl(produtoRepository, validator, gatewayArquivo, informacaoFiscalRepository);
+        this.produtoService = new ProdutoServiceImpl(produtoRepository, validator, gatewayArquivo, informacaoFiscalRepository, generoRepository, serieRepository);
     }
 
     private Funcionario criarFuncionario() {
@@ -170,13 +186,13 @@ class ProdutoServiceImplTest {
         List<Produto> produtos = List.of(produto1, produto2, produto3);
         Page<Produto> page = new Page<>(1, 0, produtos);
 
-        when(produtoRepository.listAtivos(0, 10)).thenReturn(page);
+        when(produtoRepository.pesquisar(FiltroProduto.vazio(), new Paginacao(0, 10))).thenReturn(page);
 
         // Act
-        Page<Produto> resultado = produtoService.findAll(0, 10);
+        Page<Produto> resultado = produtoService.pesquisar(FiltroProduto.vazio(), 0, 10).pagina();
 
         // Assert
-        verify(produtoRepository, times(1)).listAtivos(0, 10);
+        verify(produtoRepository, times(1)).pesquisar(FiltroProduto.vazio(), new Paginacao(0, 10));
         assertThat(resultado.pageItems()).hasSize(3);
         assertThat(resultado.pageNumber()).isEqualTo(0);
         assertThat(resultado.numberOfPages()).isEqualTo(1);
@@ -186,13 +202,13 @@ class ProdutoServiceImplTest {
     void findAll_DeveRetornarPaginaVaziaQuandoNaoHouverProdutos() {
         // Arrange
         Page<Produto> pageVazia = new Page<>(0, 0, List.of());
-        when(produtoRepository.listAtivos(0, 10)).thenReturn(pageVazia);
+        when(produtoRepository.pesquisar(FiltroProduto.vazio(), new Paginacao(0, 10))).thenReturn(pageVazia);
 
         // Act
-        Page<Produto> resultado = produtoService.findAll(0, 10);
+        Page<Produto> resultado = produtoService.pesquisar(FiltroProduto.vazio(), 0, 10).pagina();
 
         // Assert
-        verify(produtoRepository, times(1)).listAtivos(0, 10);
+        verify(produtoRepository, times(1)).pesquisar(FiltroProduto.vazio(), new Paginacao(0, 10));
         assertThat(resultado.pageItems()).isEmpty();
         assertThat(resultado.numberOfPages()).isEqualTo(0);
     }
@@ -206,13 +222,13 @@ class ProdutoServiceImplTest {
         List<Produto> produtos = List.of(produto1, produto2);
         Page<Produto> page = new Page<>(5, 1, produtos);
 
-        when(produtoRepository.listAtivos(1, 2)).thenReturn(page);
+        when(produtoRepository.pesquisar(FiltroProduto.vazio(), new Paginacao(1, 2))).thenReturn(page);
 
         // Act
-        Page<Produto> resultado = produtoService.findAll(1, 2);
+        Page<Produto> resultado = produtoService.pesquisar(FiltroProduto.vazio(), 1, 2).pagina();
 
         // Assert
-        verify(produtoRepository, times(1)).listAtivos(1, 2);
+        verify(produtoRepository, times(1)).pesquisar(FiltroProduto.vazio(), new Paginacao(1, 2));
         assertThat(resultado.pageItems()).hasSize(2);
         assertThat(resultado.pageNumber()).isEqualTo(1);
         assertThat(resultado.numberOfPages()).isEqualTo(5);
@@ -632,9 +648,9 @@ class ProdutoServiceImplTest {
         Produto desativado = criarProduto(5L, "Produto Desativado Listado", "Autor", "ACAO", 1, BigDecimal.TEN);
         desativado.desativar();
         Page<Produto> pagina = new Page<>(1, 0, List.of(desativado));
-        when(produtoRepository.listDesativados(0, 10)).thenReturn(pagina);
+        when(produtoRepository.pesquisarDesativados(FiltroProduto.vazio(), new Paginacao(0, 10))).thenReturn(pagina);
 
-        assertThat(produtoService.listarDesativados(0, 10).pageItems()).containsExactly(desativado);
+        assertThat(produtoService.listarDesativados(FiltroProduto.vazio(), 0, 10).pagina().pageItems()).containsExactly(desativado);
     }
 
     // ---- Perfil fiscal ----
@@ -672,5 +688,211 @@ class ProdutoServiceImplTest {
 
         assertThat(criado.getInformacaoFiscal().getNome()).isEqualTo("Padrão Shopee");
         assertThat(criado.getInformacaoFiscal().getCsosn().codigo()).isEqualTo("102");
+    }
+
+    // ---- Pesquisa ----
+
+    private static FiltroProduto filtroDe(String busca, String genero, String min, String max) {
+        return new FiltroProduto(busca, null, genero, min == null ? null : new BigDecimal(min),
+                max == null ? null : new BigDecimal(max), null, null);
+    }
+
+    @Test
+    void pesquisar_RepassaOFiltroEAPaginaAoRepositorio() {
+        FiltroProduto filtro = filtroDe("one piece", "AVENTURA", "10", "50");
+        Page<Produto> pagina = new Page<>(1, 0, List.of());
+        when(produtoRepository.pesquisar(filtro, new Paginacao(2, 100))).thenReturn(pagina);
+
+        assertThat(produtoService.pesquisar(filtro, 2, 500)).isEqualTo(ResultadoPesquisa.de(pagina));
+    }
+
+    @Test
+    void pesquisar_ComFiltroInvalidoInformaOCampoENaoConsulta() {
+        assertThatThrownBy(() -> produtoService.pesquisar(filtroDe("a", null, "80", "20"), 0, 10))
+                .isInstanceOfSatisfying(ValidacaoException.class, e -> assertThat(e.getErros())
+                        .containsEntry("busca", "A busca deve ter entre 2 e 100 caracteres")
+                        .containsEntry("faixaDePreco", "O preço mínimo não pode ser maior que o preço máximo"));
+        verify(produtoRepository, never()).pesquisar(any(), any());
+    }
+
+    @Test
+    void pesquisar_ComGeneroQueNaoExisteERecusada() {
+        assertThatThrownBy(() -> produtoService.pesquisar(filtroDe(null, "CULINARIA", null, null), 0, 10))
+                .isInstanceOf(RegraDeNegocioException.class).hasMessageContaining("gênero");
+        verify(produtoRepository, never()).pesquisar(any(), any());
+    }
+
+    private static final Page<Produto> VAZIA = new Page<>(0, 0, List.of(), 0L);
+
+    @Test
+    void pesquisar_SemResultadoTentaGrafiaParecidaEAvisa() {
+        FiltroProduto filtro = filtroDe("narto", null, null, null);
+        Page<Produto> parecidos = new Page<>(1, 0, List.of(criarProduto(1L, "Naruto Volume 1", "Kishimoto", "ACAO", 1, BigDecimal.TEN)), 1L);
+        when(produtoRepository.pesquisar(filtro, new Paginacao(0, 10))).thenReturn(VAZIA);
+        when(produtoRepository.pesquisarParecidos(filtro, true, new Paginacao(0, 10))).thenReturn(parecidos);
+
+        assertThat(produtoService.pesquisar(filtro, 0, 10)).isEqualTo(new ResultadoPesquisa<>(parecidos, true));
+    }
+
+    @Test
+    void pesquisar_SemParecidosDevolveVazioSemAviso() {
+        FiltroProduto filtro = filtroDe("xyzabc", null, null, null);
+        when(produtoRepository.pesquisar(filtro, new Paginacao(0, 10))).thenReturn(VAZIA);
+        when(produtoRepository.pesquisarParecidos(filtro, true, new Paginacao(0, 10))).thenReturn(VAZIA);
+
+        assertThat(produtoService.pesquisar(filtro, 0, 10)).isEqualTo(ResultadoPesquisa.de(VAZIA));
+    }
+
+    @Test
+    void pesquisar_SemTextoOuComResultadoNaoTentaParecidos() {
+        FiltroProduto semTexto = filtroDe(null, "AVENTURA", null, null);
+        FiltroProduto comResultado = filtroDe("naruto", null, null, null);
+        when(produtoRepository.pesquisar(semTexto, new Paginacao(0, 10))).thenReturn(VAZIA);
+        // Página além da última: há resultados, só não nesta página
+        when(produtoRepository.pesquisar(comResultado, new Paginacao(9, 10))).thenReturn(new Page<>(1, 9, List.of(), 3L));
+
+        produtoService.pesquisar(semTexto, 0, 10);
+        produtoService.pesquisar(comResultado, 9, 10);
+
+        verify(produtoRepository, never()).pesquisarParecidos(any(), anyBoolean(), any());
+    }
+
+    @Test
+    void listarDesativados_ValidaOFiltroETambemAceitaGrafiaParecida() {
+        FiltroProduto filtro = filtroDe("narto", null, null, null);
+        Page<Produto> parecidos = new Page<>(1, 0, List.of(), 1L);
+        when(produtoRepository.pesquisarDesativados(filtro, new Paginacao(0, 10))).thenReturn(VAZIA);
+        when(produtoRepository.pesquisarParecidos(filtro, false, new Paginacao(0, 10))).thenReturn(parecidos);
+
+        assertThat(produtoService.listarDesativados(filtro, 0, 10)).isEqualTo(new ResultadoPesquisa<>(parecidos, true));
+        assertThatThrownBy(() -> produtoService.listarDesativados(filtroDe("a", null, null, null), 0, 10))
+                .isInstanceOf(ValidacaoException.class);
+    }
+
+    @Test
+    void sugerirAutores_PedeAte10AoRepositorioAPartirDe2Letras() {
+        when(produtoRepository.sugerirAutores("od", 10)).thenReturn(List.of("Eiichiro Oda"));
+
+        assertThat(produtoService.sugerirAutores(" od ")).containsExactly("Eiichiro Oda");
+        assertThat(produtoService.sugerirAutores("o")).isEmpty();
+        assertThat(produtoService.sugerirAutores(null)).isEmpty();
+        assertThat(produtoService.sugerirAutores("o".repeat(101))).isEmpty();
+        verify(produtoRepository, times(1)).sugerirAutores(anyString(), anyInt());
+    }
+
+    @Test
+    void sugerirTitulos_SeriesVemAntesEOTotalNaoPassaDe8() {
+        SugestaoPesquisa serie = SugestaoPesquisa.serie(5L, "Naruto");
+        SugestaoPesquisa produto = SugestaoPesquisa.produto(1L, "Guia do Naruto");
+        when(produtoRepository.sugerirSeries("na", 8)).thenReturn(List.of(serie));
+        when(produtoRepository.sugerirTitulos("na", 7)).thenReturn(List.of(produto));
+
+        assertThat(produtoService.sugerirTitulos("na")).containsExactly(serie, produto);
+    }
+
+    @Test
+    void sugerirTitulos_ComOitoSeriesNaoConsultaProdutos() {
+        when(produtoRepository.sugerirSeries("na", 8)).thenReturn(java.util.Collections.nCopies(8, SugestaoPesquisa.serie(5L, "Naruto")));
+
+        assertThat(produtoService.sugerirTitulos("na")).hasSize(8);
+        verify(produtoRepository, never()).sugerirTitulos(anyString(), anyInt());
+    }
+
+    @Test
+    void create_UsaASerieCadastrada() {
+        Produto produto = criarProduto(null, "Naruto Volume 1", "Kishimoto", "ACAO", 10, BigDecimal.TEN);
+        produto.setSerie(Serie.comId(5L));
+        produto.setNumeroVolume(1);
+        when(produtoRepository.create(any(Produto.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThat(produtoService.create(produto).getSerie()).isEqualTo(NARUTO);
+    }
+
+    @Test
+    void create_SerieInexistenteRecusada() {
+        Produto produto = criarProduto(null, "Naruto Volume 1", "Kishimoto", "ACAO", 10, BigDecimal.TEN);
+        produto.setSerie(Serie.comId(99L));
+
+        assertThatThrownBy(() -> produtoService.create(produto)).isInstanceOf(RegraDeNegocioException.class)
+                .hasMessage("A série informada não existe. Escolha uma série cadastrada.");
+        verify(produtoRepository, never()).create(any());
+    }
+
+    @Test
+    void update_SemInformarASerieMantemAAtual() {
+        Produto gravado = criarProduto(1L, "Naruto Volume 1", "Kishimoto", "ACAO", 10, BigDecimal.TEN);
+        gravado.setSerie(NARUTO);
+        gravado.setNumeroVolume(1);
+        when(produtoRepository.findById(1L)).thenReturn(gravado);
+        when(produtoRepository.update(any(Produto.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Produto atualizado = produtoService.update(criarProduto(1L, "Naruto Volume 1", "Kishimoto", "ACAO", 5, BigDecimal.TEN));
+
+        assertThat(atualizado.getSerie()).isEqualTo(NARUTO);
+        assertThat(atualizado.getNumeroVolume()).isEqualTo(1);
+    }
+
+    @Test
+    void pesquisar_SerieInexistenteRecusada() {
+        FiltroProduto filtro = new FiltroProduto(null, null, null, null, null, null, false, false, null, null, 99L);
+
+        assertThatThrownBy(() -> produtoService.pesquisar(filtro, 0, 10)).isInstanceOf(RegraDeNegocioException.class)
+                .hasMessage("A série informada não existe. Escolha uma série cadastrada.");
+    }
+
+    @Test
+    void sugerirTitulos_PedeAte8AoRepositorioAPartirDe2Letras() {
+        List<SugestaoPesquisa> naruto = List.of(SugestaoPesquisa.produto(1L, "Naruto Volume 1"));
+        when(produtoRepository.sugerirTitulos("na", 8)).thenReturn(naruto);
+
+        assertThat(produtoService.sugerirTitulos(" na ")).isEqualTo(naruto);
+        assertThat(produtoService.sugerirTitulos("n")).isEmpty();
+        assertThat(produtoService.sugerirTitulos(null)).isEmpty();
+        assertThat(produtoService.sugerirTitulos("n".repeat(101))).isEmpty();
+        verify(produtoRepository, times(1)).sugerirTitulos(anyString(), anyInt());
+    }
+
+    @Test
+    void update_MantemQuemCadastrouOProduto() {
+        Produto gravado = criarProduto(1L, "Produto Teste", "Jonas Oliveira", "ACAO", 10, BigDecimal.TEN);
+        when(produtoRepository.findById(1L)).thenReturn(gravado);
+        when(produtoRepository.update(any(Produto.class))).thenAnswer(inv -> inv.getArgument(0));
+        Produto editado = criarProduto(1L, "Produto Editado", "Jonas Oliveira", "ACAO", 10, BigDecimal.TEN);
+        editado.setFuncionario(null);
+
+        assertThat(produtoService.update(editado).getFuncionario()).isEqualTo(gravado.getFuncionario());
+    }
+
+    // ---- Gêneros do produto ----
+
+    @Test
+    void create_GravaOsGenerosCadastradosComOPrincipal() {
+        Produto produto = criarProduto(null, "Produto Teste", "Jonas Oliveira", "ACAO", 10, BigDecimal.valueOf(100));
+        produto.setGeneros(List.of(Genero.valueOf("DRAMA")));
+        when(produtoRepository.create(any(Produto.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThat(produtoService.create(produto).getGeneros()).extracting(Genero::id, Genero::codigo)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(1L, "ACAO"), org.assertj.core.groups.Tuple.tuple(4L, "DRAMA"));
+    }
+
+    @Test
+    void create_ComGeneroQueNaoExisteNaoGrava() {
+        Produto produto = criarProduto(null, "Produto Teste", "Jonas Oliveira", "ACAO", 10, BigDecimal.valueOf(100));
+        produto.setGeneros(List.of(Genero.valueOf("CULINARIA")));
+
+        assertThatThrownBy(() -> produtoService.create(produto)).isInstanceOf(RegraDeNegocioException.class);
+        verify(produtoRepository, never()).create(any());
+    }
+
+    @Test
+    void update_SemInformarGenerosMantemOsGravados() {
+        Produto gravado = criarProduto(1L, "Produto Teste", "Jonas Oliveira", "ACAO", 10, BigDecimal.valueOf(100));
+        gravado.setGeneros(List.of(new Genero(1L, "ACAO", "ACAO"), new Genero(4L, "DRAMA", "DRAMA")));
+        when(produtoRepository.findById(1L)).thenReturn(gravado);
+        when(produtoRepository.update(any(Produto.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Produto editado = criarProduto(1L, "Produto Editado", "Jonas Oliveira", "ACAO", 10, BigDecimal.valueOf(100));
+
+        assertThat(produtoService.update(editado).getGeneros()).extracting(Genero::codigo).containsExactly("ACAO", "DRAMA");
     }
 }

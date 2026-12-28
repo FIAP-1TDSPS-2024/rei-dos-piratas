@@ -4,6 +4,7 @@ import br.com.fiap.rei_dos_piratas.application.service.UsuarioAtualService;
 import br.com.fiap.rei_dos_piratas.domain.Enum.AlvoDescontoEnum;
 import br.com.fiap.rei_dos_piratas.domain.Enum.TipoConta;
 import br.com.fiap.rei_dos_piratas.domain.Enum.TipoDescontoEnum;
+import br.com.fiap.rei_dos_piratas.domain.entity.Genero;
 import br.com.fiap.rei_dos_piratas.domain.entity.IdentidadeConta;
 import br.com.fiap.rei_dos_piratas.domain.entity.Page;
 import br.com.fiap.rei_dos_piratas.domain.entity.cupom.CampoRegraCupom;
@@ -18,6 +19,7 @@ import br.com.fiap.rei_dos_piratas.domain.exceptions.UniqueKeyDuplicatedExceptio
 import br.com.fiap.rei_dos_piratas.domain.exceptions.ValidacaoException;
 import br.com.fiap.rei_dos_piratas.domain.repository.CatalogoRegraCupomRepository;
 import br.com.fiap.rei_dos_piratas.domain.repository.CupomRepository;
+import br.com.fiap.rei_dos_piratas.domain.repository.GeneroRepository;
 import jakarta.validation.Validation;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,6 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.times;
 
 class CupomServiceImplTest {
 
@@ -42,6 +45,7 @@ class CupomServiceImplTest {
 
     private CupomRepository repository;
     private CatalogoRegraCupomRepository catalogo;
+    private GeneroRepository generos;
     private UsuarioAtualService usuarioAtual;
     private CupomServiceImpl service;
 
@@ -49,13 +53,15 @@ class CupomServiceImplTest {
     void setUp() {
         repository = mock(CupomRepository.class);
         catalogo = mock(CatalogoRegraCupomRepository.class);
+        generos = mock(GeneroRepository.class);
+        when(generos.listAll()).thenReturn(List.of(new Genero(1L, "ACAO", "Ação"), new Genero(90L, "ISEKAI", "Isekai")));
         usuarioAtual = mock(UsuarioAtualService.class);
         when(usuarioAtual.identidade()).thenReturn(new IdentidadeConta(TipoConta.FUNCIONARIO, FUNCIONARIO_ID));
         when(repository.salvar(any())).thenAnswer(inv -> {
             Cupom cupom = inv.getArgument(0);
             return cupom.getId() == null ? cupom.toBuilder().id(10L).build() : cupom;
         });
-        service = new CupomServiceImpl(repository, catalogo, usuarioAtual,
+        service = new CupomServiceImpl(repository, catalogo, generos, usuarioAtual,
                 Validation.buildDefaultValidatorFactory().getValidator(), Clock.fixed(AGORA, ZoneOffset.UTC));
     }
 
@@ -96,6 +102,20 @@ class CupomServiceImplTest {
         service.criar(entrada().id(42L).build());
 
         verify(repository).salvar(argThat(cupom -> cupom.getId() == null));
+    }
+
+    private static Cupom comRegraDeGenero(String valor) {
+        return entrada().grupos(List.of(new GrupoRegraCupom(null, 1, List.of(
+                RegraCupom.comValor(CampoRegraCupom.PRODUTO_GENERO, OperadorRegraCupom.EM_LISTA, valor))))).build();
+    }
+
+    @Test
+    void condicaoDeGeneroAceitaSoGenerosCadastrados() {
+        assertThat(service.criar(comRegraDeGenero("acao;ISEKAI")).getId()).isEqualTo(10L);
+
+        assertThatThrownBy(() -> service.criar(comRegraDeGenero("ACAO;CULINARIA")))
+                .isInstanceOf(RegraDeNegocioException.class).hasMessage("O gênero CULINARIA não está cadastrado.");
+        verify(repository, times(1)).salvar(any());
     }
 
     @Test
@@ -208,7 +228,7 @@ class CupomServiceImplTest {
 
     @Test
     void catalogoVemDoRepositorio() {
-        CatalogoRegrasCupom esperado = new CatalogoRegrasCupom(List.of(), List.of());
+        CatalogoRegrasCupom esperado = new CatalogoRegrasCupom(List.of(), List.of(), List.of());
         when(catalogo.carregar()).thenReturn(esperado);
 
         assertThat(service.catalogo()).isSameAs(esperado);

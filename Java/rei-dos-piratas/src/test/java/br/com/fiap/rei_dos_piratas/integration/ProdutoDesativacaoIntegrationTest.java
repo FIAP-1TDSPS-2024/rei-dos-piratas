@@ -1,6 +1,7 @@
 package br.com.fiap.rei_dos_piratas.integration;
 
 import br.com.fiap.rei_dos_piratas.application.service.ProdutoService;
+import br.com.fiap.rei_dos_piratas.domain.entity.FiltroProduto;
 import br.com.fiap.rei_dos_piratas.domain.entity.Produto;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
@@ -66,7 +67,7 @@ class ProdutoDesativacaoIntegrationTest {
         em.flush();
         em.clear();
 
-        assertThat(produtos.findAll(0, 1000).pageItems()).extracting(Produto::getId).doesNotContain(PRODUTO);
+        assertThat(produtos.pesquisar(FiltroProduto.vazio(), 0, 1000).pagina().pageItems()).extracting(Produto::getId).doesNotContain(PRODUTO);
         Produto desativado = produtos.findById(PRODUTO);
         assertThat(desativado.isAtivo()).isFalse();
         assertThat(desativado.getNome()).isEqualTo("Produto Para Desativar");
@@ -77,18 +78,18 @@ class ProdutoDesativacaoIntegrationTest {
         produtos.delete(PRODUTO);
         em.flush();
         em.clear();
-        assertThat(produtos.listarDesativados(0, 1000).pageItems()).extracting(Produto::getId).contains(PRODUTO);
+        assertThat(produtos.listarDesativados(FiltroProduto.vazio(), 0, 1000).pagina().pageItems()).extracting(Produto::getId).contains(PRODUTO);
 
         produtos.reativar(PRODUTO);
         em.flush();
         em.clear();
 
-        assertThat(produtos.findAll(0, 1000).pageItems()).extracting(Produto::getId).contains(PRODUTO);
-        assertThat(produtos.listarDesativados(0, 1000).pageItems()).extracting(Produto::getId).doesNotContain(PRODUTO);
+        assertThat(produtos.pesquisar(FiltroProduto.vazio(), 0, 1000).pagina().pageItems()).extracting(Produto::getId).contains(PRODUTO);
+        assertThat(produtos.listarDesativados(FiltroProduto.vazio(), 0, 1000).pagina().pageItems()).extracting(Produto::getId).doesNotContain(PRODUTO);
     }
 
     @Test
     void listaDeDesativadosNaoTrazProdutoAtivo() {
-        assertThat(produtos.listarDesativados(0, 1000).pageItems()).extracting(Produto::getId).doesNotContain(PRODUTO);
+        assertThat(produtos.listarDesativados(FiltroProduto.vazio(), 0, 1000).pagina().pageItems()).extracting(Produto::getId).doesNotContain(PRODUTO);
     }
 }

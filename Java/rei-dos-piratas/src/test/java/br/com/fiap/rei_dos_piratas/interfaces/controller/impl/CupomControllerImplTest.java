@@ -1,5 +1,6 @@
 package br.com.fiap.rei_dos_piratas.interfaces.controller.impl;
 
+import br.com.fiap.rei_dos_piratas.domain.entity.Genero;
 import br.com.fiap.rei_dos_piratas.application.service.CupomService;
 import br.com.fiap.rei_dos_piratas.domain.Enum.AlvoDescontoEnum;
 import br.com.fiap.rei_dos_piratas.domain.Enum.TipoDescontoEnum;
@@ -192,8 +193,9 @@ class CupomControllerImplTest {
         when(service.catalogo()).thenReturn(new CatalogoRegrasCupom(
                 List.of(new CatalogoRegrasCupom.Campo(CampoRegraCupom.PRODUTO_CONDICAO, "Condição"),
                         new CatalogoRegrasCupom.Campo(CampoRegraCupom.CLIENTE_EMAIL_CONFIRMADO, "E-mail confirmado"),
-                        new CatalogoRegrasCupom.Campo(CampoRegraCupom.PEDIDO_SUBTOTAL, "Subtotal")),
-                List.of(new CatalogoRegrasCupom.Operador(OperadorRegraCupom.ENTRE, "está no intervalo"))));
+                        new CatalogoRegrasCupom.Campo(CampoRegraCupom.PEDIDO_SUBTOTAL, "Subtotal"),
+                        new CatalogoRegrasCupom.Campo(CampoRegraCupom.PRODUTO_GENERO, "Gênero")),
+                List.of(new CatalogoRegrasCupom.Operador(OperadorRegraCupom.ENTRE, "está no intervalo")), List.of(new Genero(1L, "ACAO", "Ação"))));
 
         CatalogoRegrasCupomOutDto catalogo = controller.catalogo();
 
@@ -202,7 +204,8 @@ class CupomControllerImplTest {
                         List.of("NOVO", "USADO")),
                 new CatalogoRegrasCupomOutDto.CampoOutDto("CLIENTE_EMAIL_CONFIRMADO", "E-mail confirmado", "CLIENTE",
                         "BOOLEANO", List.of("true", "false")),
-                new CatalogoRegrasCupomOutDto.CampoOutDto("PEDIDO_SUBTOTAL", "Subtotal", "PEDIDO", "NUMERO", List.of()));
+                new CatalogoRegrasCupomOutDto.CampoOutDto("PEDIDO_SUBTOTAL", "Subtotal", "PEDIDO", "NUMERO", List.of()),
+                new CatalogoRegrasCupomOutDto.CampoOutDto("PRODUTO_GENERO", "Gênero", "PRODUTO", "GENERO", List.of("ACAO")));
         assertThat(catalogo.operadores()).containsExactly(new CatalogoRegrasCupomOutDto.OperadorOutDto(
                 "ENTRE", "está no intervalo", List.of("NUMERO", "DATA"), "DOIS"));
     }

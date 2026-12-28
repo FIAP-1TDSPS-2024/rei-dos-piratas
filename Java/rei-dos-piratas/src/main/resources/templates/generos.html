@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gêneros</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <th:block th:replace="~{fragments.html :: head-scripts}"></th:block>
+</head>
+<body class="bg-gray-100 text-gray-900 min-h-screen flex flex-col">
+
+<div th:replace="~{fragments.html :: navbar}"></div>
+
+<main class="max-w-3xl w-full mx-auto px-4 py-8 flex-1 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+            <h1 class="text-2xl font-black">Gêneros</h1>
+            <p class="text-sm text-gray-500">O código é gerado do nome no cadastro e não muda depois.</p>
+        </div>
+        <a th:href="@{/web/produtos}" class="text-sm text-blue-700">← Voltar para a loja</a>
+    </div>
+    <div th:replace="~{fragments.html :: flash-messages}"></div>
+
+    <form th:action="@{/web/produtos/generos/editar}" method="post" class="bg-white rounded-xl shadow p-4 flex flex-wrap items-end gap-3">
+        <div class="flex-1 min-w-48">
+            <label for="novo-genero" class="block text-sm font-medium text-gray-700 mb-1">Novo gênero</label>
+            <input type="text" id="novo-genero" name="nome" required minlength="2" maxlength="50" placeholder="Ex.: Ficção científica"
+                   class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm">
+        </div>
+        <button type="submit" class="px-4 py-2 bg-yellow-400 font-bold rounded-lg hover:bg-yellow-500 text-sm">Cadastrar</button>
+    </form>
+
+    <ul class="bg-white rounded-xl shadow divide-y">
+        <li th:each="genero : ${generos}" class="p-3">
+            <form th:action="@{/web/produtos/generos/editar}" method="post" class="flex flex-wrap items-center gap-3">
+                <input type="hidden" name="codigo" th:value="${genero.codigo}">
+                <input type="text" name="nome" th:value="${genero.nome}" required minlength="2" maxlength="50"
+                       th:attr="aria-label=${'Nome do gênero ' + genero.codigo}"
+                       class="flex-1 min-w-40 px-3 py-2 border border-gray-300 rounded-md text-sm">
+                <span class="text-xs text-gray-500 font-mono" th:text="${genero.codigo}">CODIGO</span>
+                <button type="submit" class="px-3 py-2 border border-gray-300 rounded-lg text-sm hover:bg-gray-50">Renomear</button>
+            </form>
+        </li>
+    </ul>
+</main>
+
+<div th:replace="~{fragments.html :: footer}"></div>
+</body>
+</html>

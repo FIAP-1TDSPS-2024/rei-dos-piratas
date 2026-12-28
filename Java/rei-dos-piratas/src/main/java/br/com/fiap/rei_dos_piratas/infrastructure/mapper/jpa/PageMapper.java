@@ -8,7 +8,8 @@ public class PageMapper {
         return new Page<T>(
                 frameworkPage.getTotalPages(),
                 frameworkPage.getNumber(),
-                frameworkPage.stream().toList());
+                frameworkPage.stream().toList(),
+                frameworkPage.getTotalElements());
     }
 
     private PageMapper() {
