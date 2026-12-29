@@ -74,18 +74,20 @@ class PedidoExpiracaoPersistenciaIntegrationTest {
     }
 
     @Test
-    void trazSoCartaoAguardandoPagamentoSemCobrancaCriadoAntesDoLimite() {
+    void trazQualquerTipoAguardandoPagamentoSemCobrancaCriadoAntesDoLimite() {
         Long preso = pedido(TipoPagamentoEnum.CREDIT_CARD, LIMITE.minusMinutes(1), null, "AGUARDANDO_PAGAMENTO");
         pedido(TipoPagamentoEnum.CREDIT_CARD, LIMITE.plusMinutes(1), null, "AGUARDANDO_PAGAMENTO");
         pedido(TipoPagamentoEnum.CREDIT_CARD, LIMITE.minusHours(2), "pay_9731_com", "AGUARDANDO_PAGAMENTO");
         pedido(TipoPagamentoEnum.CREDIT_CARD, LIMITE.minusHours(2), null, "CANCELADO");
-        pedido(TipoPagamentoEnum.PIX, LIMITE.minusHours(2), null, "AGUARDANDO_PAGAMENTO");
+        Long pix = pedido(TipoPagamentoEnum.PIX, LIMITE.minusHours(2), null, "AGUARDANDO_PAGAMENTO");
+        Long boleto = pedido(TipoPagamentoEnum.BOLETO, LIMITE.minusHours(2), null, "AGUARDANDO_PAGAMENTO");
+        pedido(TipoPagamentoEnum.PIX, LIMITE.minusHours(2), "pay_9731_pix", "AGUARDANDO_PAGAMENTO");
 
-        assertThat(pedidos.findCartaoSemCobrancaCriadosAntes(LIMITE)).containsExactly(preso);
+        assertThat(pedidos.findSemCobrancaCriadosAntes(LIMITE)).containsExactly(preso, pix, boleto);
     }
 
     @Test
     void semPedidosPresosDevolveListaVazia() {
-        assertThat(pedidos.findCartaoSemCobrancaCriadosAntes(LIMITE)).isEmpty();
+        assertThat(pedidos.findSemCobrancaCriadosAntes(LIMITE)).isEmpty();
     }
 }

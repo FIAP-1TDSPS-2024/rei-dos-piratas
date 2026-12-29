@@ -15,7 +15,7 @@ import br.com.fiap.rei_dos_piratas.domain.entity.Genero;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.GeneroOutDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.ProdutoInDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.ProdutoOutDto;
-import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.UrlPreassinadaOutDto;
+import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.UrlImagemOutDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.UploadImagemProdutoOutDto;
 import br.com.fiap.rei_dos_piratas.application.service.UrlUploadGerada;
 import org.junit.jupiter.api.BeforeEach;

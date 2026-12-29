@@ -125,6 +125,7 @@ class PedidoFluxoIntegrationTest {
             sql("DELETE FROM ESTORNOS WHERE pagamento_id IN (SELECT id FROM PAGAMENTOS WHERE pedido_id IN (SELECT id FROM PEDIDOS WHERE cliente_id=9601))");
             sql("DELETE FROM PAGAMENTOS WHERE pedido_id IN (SELECT id FROM PEDIDOS WHERE cliente_id=9601)");
             sql("DELETE FROM CARTOES_CLIENTE WHERE cliente_id=9601");
+            sql("DELETE FROM MOVIMENTACOES_ESTOQUE WHERE produto_id IN (9601, 9602)");
             sql("DELETE FROM DEVOLUCAO_ITENS WHERE devolucao_id IN (SELECT id FROM DEVOLUCOES WHERE pedido_id IN (SELECT id FROM PEDIDOS WHERE cliente_id=9601))");
             sql("DELETE FROM DEVOLUCOES WHERE pedido_id IN (SELECT id FROM PEDIDOS WHERE cliente_id=9601)");
             sql("DELETE FROM USOS_CUPOM WHERE cliente_id=9601");
@@ -134,7 +135,7 @@ class PedidoFluxoIntegrationTest {
             sql("DELETE FROM ENDERECO WHERE id=9601");
             sql("DELETE FROM CLIENTES WHERE id=9601");
             sql("DELETE FROM CARRINHOS WHERE id=9601");
-            sql("DELETE FROM PRODUTOS WHERE id=9601");
+            sql("DELETE FROM PRODUTOS WHERE id IN (9601, 9602)");
             sql("DELETE FROM CUPONS WHERE id=9601");
             return null;
         });
@@ -610,7 +611,7 @@ class PedidoFluxoIntegrationTest {
         devolucoes.organizarDevolucoesParaEnvio(List.of(devolucao.getId()));
         evento(volta, "order.posted");
         evento(volta, "order.delivered");
-        devolucoes.concluirDevolucao(devolucao.getId());
+        devolucoes.concluirDevolucao(devolucao.getId(), false);
 
         var mensagens = org.mockito.ArgumentCaptor.forClass(br.com.fiap.rei_dos_piratas.domain.gateway.MensagemEmail.class);
         verify(gatewayEmail, atLeastOnce()).enviar(mensagens.capture());
@@ -839,5 +840,338 @@ class PedidoFluxoIntegrationTest {
         assertThat(devolucoes.findById(devolucao.getId()).getStatus()).isEqualTo(status);
         assertThat(devolucoes.findAllByStatus(0,10,status).pageItems()).extracting(Devolucao::getId).contains(devolucao.getId());
         assertThat(devolucaoRepo.findByIdsAndStatus(List.of(devolucao.getId()),status)).hasSize(1);
+    }
+
+    // ---- Estoque com mudanças ao mesmo tempo ----
+
+    int estoque() { return ((Number) valor("SELECT estoque FROM PRODUTOS WHERE id=9601")).intValue(); }
+    void estoqueInicial(int quantidade) {
+        banco(() -> { sql("UPDATE PRODUTOS SET estoque=" + quantidade + " WHERE id=9601"); return null; });
+    }
+
+    @Test
+    void doisPedidosMontadosAntesDaBaixaNaoVendemAMesmaUnidade() {
+        estoqueInicial(3);
+        // Os dois clientes leram o produto com 3 unidades; cada pedido leva as 3
+        Pedido primeiro = novoPedido();
+        Pedido segundo = novoPedido();
+
+        pedidos.fazerPedido(primeiro);
+
+        assertThatThrownBy(() -> pedidos.fazerPedido(segundo))
+                .isInstanceOf(br.com.fiap.rei_dos_piratas.domain.exceptions.EstoqueInsuficienteException.class);
+        assertThat(estoque()).isZero();
+        assertThat(((Number) valor("SELECT COUNT(*) FROM PEDIDOS WHERE cliente_id=9601")).intValue()).isEqualTo(1);
+    }
+
+    @Test
+    void vendaNaoDesfazAMudancaDePrecoFeitaDepoisQueOPedidoLeuOProduto() {
+        Pedido pedido = novoPedido();
+        banco(() -> { sql("UPDATE PRODUTOS SET preco=35.00 WHERE id=9601"); return null; });
+
+        pedidos.fazerPedido(pedido);
+
+        assertThat((BigDecimal) valor("SELECT preco FROM PRODUTOS WHERE id=9601")).isEqualByComparingTo("35.00");
+        assertThat(estoque()).isEqualTo(97);
+    }
+
+    @Test
+    void salvarOFormularioDoProdutoNaoDesfazVendaFeitaEnquantoEleEstavaAberto() {
+        var aberto = banco(() -> produtos.findById(9601L));
+        criar();
+
+        aberto.setPreco(new BigDecimal("31.00"));
+        var salvo = produtos.update(aberto);
+
+        assertThat(estoque()).isEqualTo(97);
+        assertThat(salvo.getEstoque()).isEqualTo(97);
+        assertThat((BigDecimal) valor("SELECT preco FROM PRODUTOS WHERE id=9601")).isEqualByComparingTo("31.00");
+    }
+
+    @Test
+    void mesmoProdutoEmDuasLinhasBaixaASomaDasLinhas() {
+        Pedido pedido = banco(() -> new Pedido(clientes.findById(9601L), enderecos.findById(9601L),
+                List.of(new ItemProdutoPedido(produtos.findById(9601L), 3), new ItemProdutoPedido(produtos.findById(9601L), 2)),
+                1L, TipoPagamentoEnum.PIX));
+
+        Pedido criado = pedidos.fazerPedido(pedido);
+        assertThat(estoque()).isEqualTo(95);
+
+        pedidos.cancelarPedido(criado.getId());
+        assertThat(estoque()).isEqualTo(100);
+    }
+
+    /** Histórico do produto, na ordem: "ORIGEM quantidade=resultante". */
+    @SuppressWarnings("unchecked")
+    List<String> historico() {
+        return banco(() -> ((List<Object[]>) em.createNativeQuery("SELECT origem, quantidade, estoque_resultante "
+                + "FROM MOVIMENTACOES_ESTOQUE WHERE produto_id=9601 ORDER BY id").getResultList())).stream()
+                .map(linha -> linha[0] + " " + linha[1] + "=" + linha[2]).toList();
+    }
+
+    @Test
+    void vendaECancelamentoEntramNoHistoricoComOPedido() {
+        Pedido pedido = criar();
+        pedidos.cancelarPedido(pedido.getId());
+
+        assertThat(historico()).containsExactly("VENDA -3=97", "CANCELAMENTO 3=100");
+        assertThat(valor("SELECT COUNT(*) FROM MOVIMENTACOES_ESTOQUE WHERE pedido_id=" + pedido.getId())).isEqualTo(2L);
+    }
+
+    @Test
+    void pedidoDesfeitoNaoDeixaHistorico() {
+        estoqueInicial(3);
+        criar();
+        Pedido semEstoque = novoPedido();
+
+        assertThatThrownBy(() -> pedidos.fazerPedido(semEstoque)).isInstanceOf(RuntimeException.class);
+
+        assertThat(historico()).containsExactly("VENDA -3=0");
+    }
+
+    Devolucao devolucaoRecebida() throws Exception {
+        when(cobranca.estornarCobranca(any(), any())).thenReturn(new EstornoCobrancaResponseDto(
+                "pay", "CONFIRMED", List.of(new EstornoCobrancaResponseDto.Estorno("PENDING", new BigDecimal("29.90"), null))));
+        Devolucao devolucao = solicitar(entregue(), "PRODUTO_DEFEITUOSO");
+        devolucoes.aprovarDevolucao(devolucao.getId());
+        devolucoes.organizarDevolucoesParaEnvio(List.of(devolucao.getId()));
+        evento(volta, "order.posted");
+        evento(volta, "order.delivered");
+        funcionarioLogado();
+        return devolucao;
+    }
+
+    @Test
+    void devolucaoConcluidaVoltaAoEstoqueUmaVezQuandoOFuncionarioEscolhe() throws Exception {
+        Devolucao devolucao = devolucaoRecebida();
+
+        devolucoes.concluirDevolucao(devolucao.getId(), true);
+        assertThat(estoque()).isEqualTo(98);
+        assertThat(historico()).containsExactly("VENDA -3=97", "DEVOLUCAO 1=98");
+
+        assertThatThrownBy(() -> devolucoes.concluirDevolucao(devolucao.getId(), true)).isInstanceOf(RuntimeException.class);
+        assertThat(estoque()).isEqualTo(98);
+    }
+
+    @Test
+    void devolucaoDeItemDanificadoNaoVoltaAoEstoque() throws Exception {
+        devolucoes.concluirDevolucao(devolucaoRecebida().getId(), false);
+
+        assertThat(estoque()).isEqualTo(97);
+        assertThat(historico()).containsExactly("VENDA -3=97");
+    }
+
+    // ---- Asaas fora da transação (PIX e boleto) ----
+
+    static boolean emTransacao() {
+        return org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive();
+    }
+
+    /** O dublê do Asaas responde como no preparar(), anotando se havia transação aberta em cada chamada. */
+    List<Boolean> anotarTransacoesNoAsaas() {
+        List<Boolean> transacoes = Collections.synchronizedList(new ArrayList<>());
+        var cliente = cobranca.criarNovoCliente(null);
+        when(cobranca.criarNovoCliente(any())).thenAnswer(inv -> { transacoes.add(emTransacao()); return cliente; });
+        // doAnswer: reprogramar com when(...) chamaria o dublê anterior
+        doAnswer(inv -> { transacoes.add(emTransacao()); return cobrancaPendente("pay_fora_tx"); })
+                .when(cobranca).criarNovaCobranca(any());
+        return transacoes;
+    }
+
+    PagamentoCobrancaResponseDto cobrancaPendente(String id) {
+        return new PagamentoCobrancaResponseDto(null,id,null,null,null,null,null,new BigDecimal("98.95"),
+                null,null,null,null,null,AsaasPaymentStatus.PENDING,null,null,null,null,null,null,null,null,
+                null,null,null,null,null,null,null,"https://sandbox.asaas.com/b/pdf/"+id,null,null);
+    }
+
+    feign.RetryableException semResposta() {
+        return new feign.RetryableException(-1, "Read timed out", feign.Request.HttpMethod.POST, (Long) null,
+                feign.Request.create(feign.Request.HttpMethod.POST, "http://asaas/v3/payments/", Map.of(), null,
+                        java.nio.charset.StandardCharsets.UTF_8, null));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TipoPagamentoEnum.class, names = {"PIX", "BOLETO"})
+    void cadastroECobrancaNoAsaasRodamSemTransacao(TipoPagamentoEnum tipo) {
+        List<Boolean> transacoes = anotarTransacoesNoAsaas();
+
+        Pedido criado = pedidos.fazerPedido(novoPedido(tipo));
+
+        assertThat(transacoes).containsExactly(false, false);
+        assertThat(valor("SELECT id_cobranca FROM PAGAMENTOS WHERE pedido_id=" + criado.getId())).isEqualTo("pay_fora_tx");
+        assertThat(banco(() -> clientes.findById(9601L)).getIdCobranca()).isEqualTo("cus_000009601");
+    }
+
+    @Test
+    void carrinhoFinalizaSemTransacaoNoAsaas() {
+        carrinhos.adicionarProduto(new ItemProdutoPedido(banco(() -> produtos.findById(9601L)), 3));
+        List<Boolean> transacoes = anotarTransacoesNoAsaas();
+
+        carrinhos.finalizarCompra(banco(() -> enderecos.findById(9601L)), 1L, TipoPagamentoEnum.PIX);
+
+        assertThat(transacoes).containsExactly(false, false);
+        assertThat(((Number) valor("SELECT COUNT(*) FROM CARRINHO_PRODUTO WHERE carrinho_id=9601")).intValue()).isZero();
+    }
+
+    @Test
+    void carrinhoComErroNoAsaasMantemOsItensEDevolveEstoqueECupom() {
+        criarCupom(null);
+        carrinhos.adicionarProduto(new ItemProdutoPedido(banco(() -> produtos.findById(9601L)), 3));
+        when(cobranca.criarNovaCobranca(any())).thenThrow(
+                new br.com.fiap.rei_dos_piratas.domain.exceptions.ApiExternaException("Erro no Asaas"));
+
+        assertThatThrownBy(() -> carrinhos.finalizarCompra(banco(() -> enderecos.findById(9601L)), 1L, TipoPagamentoEnum.PIX, "FLUXO10"))
+                .isInstanceOf(br.com.fiap.rei_dos_piratas.domain.exceptions.ApiExternaException.class);
+
+        assertThat(((Number) valor("SELECT COUNT(*) FROM CARRINHO_PRODUTO WHERE carrinho_id=9601")).intValue()).isEqualTo(1);
+        assertThat(((Number) valor("SELECT COUNT(*) FROM PEDIDOS WHERE cliente_id=9601 AND status='CANCELADO'")).intValue()).isEqualTo(1);
+        assertThat(estoque()).isEqualTo(100);
+        assertThat(((Number) valor("SELECT usos FROM CUPONS WHERE id=9601")).intValue()).isZero();
+        assertThat(historico()).containsExactly("VENDA -3=97", "CANCELAMENTO 3=100");
+    }
+
+    @Test
+    void boletoSemRespostaFicaPendenteEARotinaEncontraACobranca() {
+        doThrow(semResposta()).when(cobranca).criarNovaCobranca(any());
+
+        Pedido criado = pedidos.fazerPedido(novoPedido(TipoPagamentoEnum.BOLETO));
+
+        assertThat(estoque()).isEqualTo(97);
+        Pagamento pendente = pedidos.findById(criado.getId()).getPagamento();
+        assertThat(pendente.getIdCobranca()).isNull();
+        assertThat(pendente.getDataVencimento()).isEqualTo(LocalDate.now(ZoneId.of("America/Sao_Paulo")).plusDays(3));
+
+        when(cobranca.listarCobrancasPorReferencia(criado.getId().toString())).thenReturn(new ListaCobrancasResponseDto(false,
+                List.of(new ListaCobrancasResponseDto.Item("pay_achada", "PENDING", criado.getId().toString(), false))));
+        pedidos.expirarPedidosSemCobranca(LocalDateTime.now().plusMinutes(1));
+
+        assertThat(pedidos.findById(criado.getId()).getPagamento().getIdCobranca()).isEqualTo("pay_achada");
+        assertThat(pedidos.findById(criado.getId()).getStatus()).isEqualTo(StatusEnum.AGUARDANDO_PAGAMENTO);
+    }
+
+    @Test
+    void pagamentoQueChegaAntesDoRegistroDaCobrancaNaoERebaixado() {
+        doAnswer(inv -> {
+            // Outra thread, como o listener: o evento chega antes de a resposta da cobrança voltar
+            PagamentoCobrancaRequestDto requisicao = inv.getArgument(0);
+            Long id = Long.valueOf(requisicao.externalReference());
+            var evento = traduzir(new EventoCobrancaDto("evt_antes","PAYMENT_RECEIVED",LocalDateTime.now(),
+                    new EventoCobrancaDto.Payment("pay_antes",null,id.toString()),null));
+            java.util.concurrent.CompletableFuture.runAsync(() -> pedidos.processarEventoCobranca(id, evento))
+                    .get(20, java.util.concurrent.TimeUnit.SECONDS);
+            return cobrancaPendente("pay_antes");
+        }).when(cobranca).criarNovaCobranca(any());
+
+        Pedido criado = pedidos.fazerPedido(novoPedido(TipoPagamentoEnum.PIX));
+
+        Pedido salvo = pedidos.findById(criado.getId());
+        assertThat(salvo.getStatus()).isEqualTo(StatusEnum.PREPARANDO_ENVIO);
+        assertThat(salvo.getPagamento().getStatus()).isEqualTo(StatusPagamentoEnum.RECEBIDO);
+        assertThat(salvo.getPagamento().getIdCobranca()).isEqualTo("pay_antes");
+        assertThat(salvo.getNotaFiscal()).isNotNull();
+    }
+
+    @Test
+    void outraCompraDoMesmoProdutoConcluiEnquantoAPrimeiraEsperaOAsaas() throws Exception {
+        criar(); // cadastra o cliente no Asaas
+        var primeiraNoAsaas = new java.util.concurrent.CountDownLatch(1);
+        var liberarPrimeira = new java.util.concurrent.CountDownLatch(1);
+        var chamadas = new java.util.concurrent.atomic.AtomicInteger();
+        doAnswer(inv -> {
+            int n = chamadas.incrementAndGet();
+            if (n == 1) {
+                primeiraNoAsaas.countDown();
+                liberarPrimeira.await(20, java.util.concurrent.TimeUnit.SECONDS);
+            }
+            return cobrancaPendente("pay_fila_" + n);
+        }).when(cobranca).criarNovaCobranca(any());
+        Pedido primeiro = novoPedido();
+        Pedido segundo = novoPedido();
+        try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            var espera = executor.submit(() -> { clienteLogado(); return pedidos.fazerPedido(primeiro); });
+            try {
+                assertThat(primeiraNoAsaas.await(20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+
+                pedidos.fazerPedido(segundo);
+
+                assertThat(espera.isDone()).isFalse();
+                assertThat(estoque()).isEqualTo(91);
+            } finally {
+                liberarPrimeira.countDown();
+            }
+            assertThat(espera.get(20, java.util.concurrent.TimeUnit.SECONDS).getPagamento().getIdCobranca()).isEqualTo("pay_fila_1");
+        }
+    }
+
+    // ---- Várias threads de verdade ----
+
+    /** Roda as ações juntas, cada uma com o cliente logado na própria thread. Devolve quantas terminaram sem erro. */
+    int aoMesmoTempo(List<Runnable> acoes) throws Exception {
+        var largada = new java.util.concurrent.CountDownLatch(1);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(acoes.size())) {
+            var resultados = acoes.stream().map(acao -> executor.submit(() -> {
+                clienteLogado();
+                largada.await();
+                acao.run();
+                return null;
+            })).toList();
+            largada.countDown();
+            int certos = 0;
+            for (var resultado : resultados) {
+                try {
+                    resultado.get(30, java.util.concurrent.TimeUnit.SECONDS);
+                    certos++;
+                } catch (java.util.concurrent.ExecutionException e) {
+                    // recusado: quem chama confere quantos passaram e o estado do banco
+                }
+            }
+            return certos;
+        }
+    }
+
+    @Test
+    void comprasSimultaneasNaoVendemAlemDoEstoque() throws Exception {
+        criar(); // o cadastro do cliente no Asaas não faz parte da disputa
+        estoqueInicial(6);
+        List<Runnable> compras = java.util.stream.IntStream.range(0, 4).mapToObj(i -> novoPedido())
+                .<Runnable>map(pedido -> () -> pedidos.fazerPedido(pedido)).toList();
+
+        int vendidos = aoMesmoTempo(compras);
+
+        assertThat(vendidos).isEqualTo(2);
+        assertThat(estoque()).isZero();
+    }
+
+    @Test
+    void cancelamentosSimultaneosDoMesmoPedidoDevolvemOEstoqueUmaVez() throws Exception {
+        Pedido pedido = criar();
+        Runnable cancelar = () -> pedidos.cancelarPedido(pedido.getId());
+
+        aoMesmoTempo(List.of(cancelar, cancelar, cancelar));
+
+        assertThat(pedidos.findById(pedido.getId()).getStatus()).isEqualTo(StatusEnum.CANCELADO);
+        assertThat(estoque()).isEqualTo(100);
+        assertThat(historico()).containsExactly("VENDA -3=97", "CANCELAMENTO 3=100");
+    }
+
+    @Test
+    void pedidosComOsMesmosProdutosEmOrdemTrocadaNaoTravamUmAoOutro() throws Exception {
+        criar();
+        banco(() -> {
+            sql("INSERT INTO PRODUTOS (id,nome,descricao,autor,categoria,endereco_imagem,preco,preco_original,estoque,altura,"
+                    + "largura,profundidade,peso,condicao,funcionario_id,informacao_fiscal_id,texto_busca,autor_busca) "
+                    + "SELECT 9602,'Outro Produto Fluxo',descricao,autor,categoria,endereco_imagem,preco,preco_original,100,altura,"
+                    + "largura,profundidade,peso,condicao,funcionario_id,informacao_fiscal_id,texto_busca,autor_busca FROM PRODUTOS WHERE id=9601");
+            return null;
+        });
+        List<Runnable> compras = java.util.stream.IntStream.range(0, 6).mapToObj(i -> banco(() -> {
+            var itens = new java.util.ArrayList<>(List.of(new ItemProdutoPedido(produtos.findById(9601L), 1),
+                    new ItemProdutoPedido(produtos.findById(9602L), 1)));
+            if (i % 2 == 0) java.util.Collections.reverse(itens);
+            return new Pedido(clientes.findById(9601L), enderecos.findById(9601L), itens, 1L, TipoPagamentoEnum.PIX);
+        })).<Runnable>map(pedido -> () -> pedidos.fazerPedido(pedido)).toList();
+
+        assertThat(aoMesmoTempo(compras)).isEqualTo(6);
+        assertThat(estoque()).isEqualTo(91);
     }
 }

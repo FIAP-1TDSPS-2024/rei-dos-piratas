@@ -11,7 +11,7 @@ import br.com.fiap.rei_dos_piratas.interfaces.controller.ProdutoController;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.GeneroOutDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.ProdutoInDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.ProdutoOutDto;
-import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.UrlPreassinadaOutDto;
+import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.UrlImagemOutDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.UploadImagemProdutoOutDto;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -121,16 +121,16 @@ public class ProdutoRestController {
         return ResponseEntity.ok(produto);
     }
 
-    @Operation(summary = "Gerar URL pré-assinada para visualizar a imagem")
+    @Operation(summary = "URL pública de uma imagem de produto", description = "O produto já traz esta URL em url_imagem")
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "URL pré-assinada gerada"),
+            @ApiResponse(responseCode = "200", description = "URL pública da imagem"),
             @ApiResponse(responseCode = "400", description = "Key ausente ou fora das imagens de produto"),
-            @ApiResponse(responseCode = "502", description = "Armazenamento de imagens indisponível ou não configurado")
+            @ApiResponse(responseCode = "502", description = "Endereço das imagens não configurado")
     })
     @GetMapping("/imagem/visualizar")
-    public ResponseEntity<UrlPreassinadaOutDto> gerarUrlPreAssinadaVisualizacao(
+    public ResponseEntity<UrlImagemOutDto> urlPublicaDaImagem(
             @RequestParam("key") String key) {
-        return ResponseEntity.ok(this.controller.gerarUrlPreAssinadaVisualizacao(key));
+        return ResponseEntity.ok(this.controller.urlPublicaDaImagem(key));
     }
 
     @Operation(summary = "Gerar URL pré-assinada para upload de imagem")

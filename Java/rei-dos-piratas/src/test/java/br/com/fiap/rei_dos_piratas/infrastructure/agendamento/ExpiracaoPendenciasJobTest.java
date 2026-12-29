@@ -27,9 +27,9 @@ class ExpiracaoPendenciasJobTest {
 
     @Test
     void expiraPedidosDeCartaoCriadosAntesDoPrazo() {
-        job.expirarPedidosDeCartao();
+        job.expirarPedidosPresos();
 
-        verify(pedidos).expirarPedidosDeCartaoSemCobranca(LocalDateTime.of(2026, 12, 21, 1, 0));
+        verify(pedidos).expirarPedidosSemCobranca(LocalDateTime.of(2026, 12, 21, 1, 0));
     }
 
     @Test

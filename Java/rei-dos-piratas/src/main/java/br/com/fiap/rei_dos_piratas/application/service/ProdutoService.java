@@ -24,7 +24,8 @@ public interface ProdutoService {
     /** Até 8 produtos ativos para completar a barra de pesquisa. */
     List<SugestaoPesquisa> sugerirTitulos(String trecho);
     UrlUploadGerada gerarUrlPreAssinadaUpload(String contentType);
-    String gerarUrlPreAssinadaVisualizacao(String key);
-    /** URL para exibir a imagem gravada no produto: chave assinada, URL antiga como está ou nulo. */
+    /** URL pública de uma imagem de produto; key fora das imagens de produto é recusada. */
+    String urlPublicaDaImagem(String key);
+    /** URL para exibir a imagem gravada no produto: URL pública da chave, URL antiga como está ou nulo. */
     String urlDaImagem(String enderecoImagem);
 }

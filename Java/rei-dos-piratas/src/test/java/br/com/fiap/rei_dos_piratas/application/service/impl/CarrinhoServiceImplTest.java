@@ -31,6 +31,7 @@ class CarrinhoServiceImplTest {
     private ProdutoService produtoService;
     private ClienteService clienteService;
     private UsuarioAtualService usuarioAtual;
+    private final PedidoServiceImplTest.ExecutorTransacionalFalso executor = new PedidoServiceImplTest.ExecutorTransacionalFalso();
 
     @BeforeEach
     void setUp() {
@@ -42,7 +43,7 @@ class CarrinhoServiceImplTest {
         this.pedidoService = mock(PedidoService.class);
         this.produtoService = mock(ProdutoService.class);
         this.clienteService = mock(ClienteService.class);
-        this.carrinhoService = new CarrinhoServiceImpl(carrinhoRepository, pedidoService, produtoService, clienteService, usuarioAtual);
+        this.carrinhoService = new CarrinhoServiceImpl(carrinhoRepository, pedidoService, produtoService, clienteService, usuarioAtual, executor);
     }
 
     @Test
@@ -866,6 +867,51 @@ class CarrinhoServiceImplTest {
         assertThat(pedido.getValue().getCodigoCupom()).isEqualTo("PIRATA10");
         assertThat(pedido.getValue().getProdutosAdicionados()).singleElement()
                 .satisfies(item -> assertThat(item.getQuantidade()).isEqualTo(2));
+    }
+
+    private void carrinhoComUmItem() {
+        List<ItemProdutoCarrinho> itens = new ArrayList<>();
+        itens.add(new ItemProdutoCarrinho(5L, produtoComEstoque(10), 1));
+        when(clienteService.findById(1L)).thenReturn(clienteCom(new Carrinho(1L, itens)));
+    }
+
+    @Test
+    void finalizarCompra_FazOPedidoForaDeTransacaoELimpaOCarrinhoEmTransacao() {
+        carrinhoComUmItem();
+        List<String> passos = new ArrayList<>();
+        when(pedidoService.fazerPedido(any(Pedido.class))).thenAnswer(inv -> {
+            passos.add("pedido " + executor.dentroDeTransacao);
+            return inv.getArgument(0);
+        });
+        when(carrinhoRepository.update(any(Carrinho.class))).thenAnswer(inv -> {
+            passos.add("limpa " + executor.dentroDeTransacao);
+            return inv.getArgument(0);
+        });
+
+        carrinhoService.finalizarCompra(new Endereco(), 3L, TipoPagamentoEnum.PIX);
+
+        assertThat(passos).containsExactly("pedido false", "limpa true");
+    }
+
+    @Test
+    void finalizarCompra_ErroNoPedidoMantemOCarrinho() {
+        carrinhoComUmItem();
+        when(pedidoService.fazerPedido(any(Pedido.class)))
+                .thenThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.ApiExternaException("erro"));
+
+        assertThatThrownBy(() -> carrinhoService.finalizarCompra(new Endereco(), 3L, TipoPagamentoEnum.PIX))
+                .isInstanceOf(br.com.fiap.rei_dos_piratas.domain.exceptions.ApiExternaException.class);
+
+        verify(carrinhoRepository, never()).update(any());
+    }
+
+    @Test
+    void finalizarCompra_FalhaAoLimparOCarrinhoNaoEscondeOPedidoFeito() {
+        carrinhoComUmItem();
+        when(pedidoService.fazerPedido(any(Pedido.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(carrinhoRepository.update(any(Carrinho.class))).thenThrow(new IllegalStateException("banco fora"));
+
+        assertThat(carrinhoService.finalizarCompra(new Endereco(), 3L, TipoPagamentoEnum.PIX)).isNotNull();
     }
 
     @Test

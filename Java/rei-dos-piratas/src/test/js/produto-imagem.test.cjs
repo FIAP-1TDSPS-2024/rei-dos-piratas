@@ -210,6 +210,44 @@ test('resultado de um envio antigo nao sobrescreve a imagem escolhida depois', a
     assert.equal(tela.chave.value, CHAVE);
 });
 
+// ---- Tamanho em pixels ----
+
+test('imagem menor que 500 x 500 e recusada antes de pedir a URL e mantem a anterior', async () => {
+    const tela = montar({ chaveAtual: CHAVE });
+    const { deps, chamadas } = dependencias({ medir: async () => ({ width: 300, height: 900 }) });
+    carregar().ligar(tela.container, deps);
+
+    await escolher(tela, png());
+
+    assert.equal(chamadas.pedirUrl.length, 0);
+    assert.equal(tela.chave.value, CHAVE);
+    assert.match(tela.mensagem.textContent, /500 x 500.*300 x 900/);
+    assert.equal(tela.arquivo.value, '');
+    assert.equal(tela.botao.disabled, false);
+});
+
+test('imagem com exatamente 500 x 500 e enviada', async () => {
+    const tela = montar();
+    const { deps } = dependencias({ medir: async () => ({ width: 500, height: 500 }) });
+    carregar().ligar(tela.container, deps);
+
+    await escolher(tela, png());
+
+    assert.equal(tela.chave.value, CHAVE);
+});
+
+test('arquivo que o navegador nao consegue abrir como imagem e recusado', async () => {
+    const tela = montar();
+    const { deps, chamadas } = dependencias({ medir: async () => { throw new Error('decode'); } });
+    carregar().ligar(tela.container, deps);
+
+    await escolher(tela, png());
+
+    assert.equal(chamadas.pedirUrl.length, 0);
+    assert.match(tela.mensagem.textContent, /não é uma imagem válida/);
+    assert.equal(tela.botao.disabled, false);
+});
+
 // ---- Salvar ----
 
 test('salvar sem imagem e bloqueado antes de chegar ao envio autenticado', async () => {

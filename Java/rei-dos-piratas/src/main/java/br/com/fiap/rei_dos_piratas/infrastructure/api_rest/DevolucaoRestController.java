@@ -6,6 +6,7 @@ import br.com.fiap.rei_dos_piratas.interfaces.controller.DevolucaoController;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.DevolucaoInDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.DevolucaoOutDto;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -133,8 +134,11 @@ public class DevolucaoRestController {
             @ApiResponse(responseCode = "404", description = "Devolução não encontrada")
     })
     @PutMapping("/{id}/concluir")
-    public ResponseEntity<DevolucaoOutDto> concluirDevolucao(@PathVariable Long id) {
-        return ResponseEntity.ok(controller.concluirDevolucao(id));
+    public ResponseEntity<DevolucaoOutDto> concluirDevolucao(
+            @PathVariable Long id,
+            @Parameter(description = "Itens conferidos e em condição de venda: voltam ao estoque")
+            @RequestParam(name = "devolver_ao_estoque", defaultValue = "false") boolean devolverAoEstoque) {
+        return ResponseEntity.ok(controller.concluirDevolucao(id, devolverAoEstoque));
     }
 }
 

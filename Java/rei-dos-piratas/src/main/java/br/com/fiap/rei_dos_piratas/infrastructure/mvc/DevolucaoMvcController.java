@@ -70,8 +70,11 @@ public class DevolucaoMvcController {
     }
 
     @PostMapping("/{id}/concluir")
-    public String concluir(@PathVariable Long id, RedirectAttributes redirect) {
-        return executar(id, redirect, "Devolução concluída e estorno solicitado ao cliente.", () -> this.devolucoes.concluirDevolucao(id));
+    public String concluir(@PathVariable Long id, @RequestParam(defaultValue = "false") boolean devolverAoEstoque,
+                           RedirectAttributes redirect) {
+        String mensagem = "Devolução concluída e estorno solicitado ao cliente."
+                + (devolverAoEstoque ? " Os itens voltaram ao estoque." : "");
+        return executar(id, redirect, mensagem, () -> this.devolucoes.concluirDevolucao(id, devolverAoEstoque));
     }
 
     /** Compra no Melhor Envio os fretes de retorno das devoluções selecionadas (PREPARANDO_RETORNO). */

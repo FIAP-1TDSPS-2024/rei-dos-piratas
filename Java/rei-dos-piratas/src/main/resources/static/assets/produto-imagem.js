@@ -4,9 +4,11 @@
 (() => {
     const TIPOS = ['image/png', 'image/jpeg', 'image/webp'];
     const TAMANHO_MAXIMO = 5 * 1024 * 1024;
+    const LADO_MINIMO = 500; // o mesmo de ImagemProduto.LADO_MINIMO, que confere de novo ao salvar
     const MENSAGENS = {
         formato: 'Formato não suportado. Use PNG, JPEG ou WEBP.',
         tamanho: 'A imagem deve ter até 5 MB.',
+        invalida: 'O arquivo não é uma imagem válida. Escolha outro arquivo.',
         preparar: 'Não foi possível preparar o envio da imagem. Recarregue a página e tente novamente.',
         recusada: 'O armazenamento recusou a imagem (o envio pode ter expirado). Selecione a imagem novamente.',
         conexao: 'Não foi possível enviar a imagem. Verifique a conexão e tente novamente.',
@@ -19,6 +21,20 @@
         if (!arquivo || !TIPOS.includes(arquivo.type)) return MENSAGENS.formato;
         if (arquivo.size > TAMANHO_MAXIMO) return MENSAGENS.tamanho;
         return null;
+    }
+
+    // Navegador sem createImageBitmap: não mede, e o servidor recusa ao salvar
+    async function medirPadrao(arquivo) {
+        if (typeof window.createImageBitmap !== 'function') return null;
+        const imagem = await window.createImageBitmap(arquivo);
+        const medidas = { width: imagem.width, height: imagem.height };
+        imagem.close();
+        return medidas;
+    }
+
+    function validarMedidas(medidas) {
+        if (!medidas || (medidas.width >= LADO_MINIMO && medidas.height >= LADO_MINIMO)) return null;
+        return `A imagem deve ter no mínimo ${LADO_MINIMO} x ${LADO_MINIMO} pixels. A escolhida tem ${medidas.width} x ${medidas.height}.`;
     }
 
     function pedirUrlPadrao(contentType) {
@@ -37,6 +53,7 @@
     function ligar(container, deps = {}) {
         const pedirUrl = deps.pedirUrl || pedirUrlPadrao;
         const enviar = deps.enviar || enviarPadrao;
+        const medir = deps.medir || medirPadrao;
         const criarPrevia = deps.criarPrevia || (arquivo => window.URL.createObjectURL(arquivo));
 
         const arquivo = container.querySelector('[data-imagem-arquivo]');
@@ -66,10 +83,13 @@
         arquivo.addEventListener('change', async () => {
             const escolhido = arquivo.files && arquivo.files[0];
             if (!escolhido) return;
-            const erro = validarArquivo(escolhido);
-            if (erro) {
+            const recusar = erro => {
                 arquivo.value = '';
                 avisar(erro, true);
+            };
+            const erro = validarArquivo(escolhido);
+            if (erro) {
+                recusar(erro);
                 return;
             }
 
@@ -78,6 +98,17 @@
             bloquearSalvar(true);
             avisar(MENSAGENS.enviando);
             try {
+                let erroMedidas;
+                try {
+                    erroMedidas = validarMedidas(await medir(escolhido));
+                } catch (e) {
+                    erroMedidas = MENSAGENS.invalida;
+                }
+                if (!atual()) return;
+                if (erroMedidas) {
+                    recusar(erroMedidas);
+                    return;
+                }
                 const resposta = await pedirUrl(escolhido.type);
                 if (!atual()) return;
                 if (!resposta.ok) {

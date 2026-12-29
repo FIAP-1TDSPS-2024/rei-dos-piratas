@@ -45,7 +45,8 @@ public class JpaProdutoEntity {
     @Column(nullable = false)
     private BigDecimal precoOriginal;
 
-    @Column(nullable = false)
+    /** Gravado só na criação; depois, só pelos UPDATEs atômicos do repositório. */
+    @Column(nullable = false, updatable = false)
     private int estoque;
 
     private BigDecimal altura;

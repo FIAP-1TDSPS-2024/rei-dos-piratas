@@ -1,6 +1,7 @@
 package br.com.fiap.rei_dos_piratas.infrastructure.repository.Impl;
 
 import br.com.fiap.rei_dos_piratas.domain.entity.SugestaoPesquisa;
+import br.com.fiap.rei_dos_piratas.domain.entity.FiltroEstoque;
 import br.com.fiap.rei_dos_piratas.domain.entity.FiltroProduto;
 import br.com.fiap.rei_dos_piratas.domain.entity.Page;
 import br.com.fiap.rei_dos_piratas.domain.entity.Paginacao;
@@ -18,6 +19,7 @@ import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -51,6 +53,15 @@ public class ProdutoRepositoryImpl implements ProdutoRepository {
     @Override
     public Page<Produto> pesquisarDesativados(FiltroProduto filtro, Paginacao paginacao) {
         return pagina(ProdutoSpecification.com(filtro, false), ProdutoSpecification.ordem(filtro), paginacao);
+    }
+
+    @Override
+    public Page<Produto> pesquisarEstoque(FiltroEstoque filtro, Paginacao paginacao) {
+        Specification<JpaProdutoEntity> criterios = ProdutoSpecification.com(filtro.produto(), !filtro.desativados());
+        if (filtro.semEstoque()) {
+            criterios = criterios.and(ProdutoSpecification.semEstoque());
+        }
+        return pagina(criterios, ProdutoSpecification.ordem(filtro), paginacao);
     }
 
     @Override
@@ -116,12 +127,43 @@ public class ProdutoRepositoryImpl implements ProdutoRepository {
         if (produtoExistente.isPresent()) {
             Produto atualizado = JpaProdutoMapper.toEntity(
                     this.repository.save(JpaProdutoMapper.toJpaEntity(produto)));
+            // A coluna não é atualizada por aqui: devolve o que está gravado, e não o que veio no objeto
+            atualizado.setEstoque(this.estoqueAtual(produto.getId()));
             log.debug("[REPO-PRODUTO] Produto ID={} atualizado com sucesso", produto.getId());
             return atualizado;
         } else {
             log.warn("[REPO-PRODUTO] Produto ID={} não encontrado para atualização", produto.getId());
             return null;
         }
+    }
+
+    // Mandatory: quem muda o estoque precisa gravar o motivo (pedido, movimentação) na mesma transação
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean ajustarEstoque(Long id, int ajuste) {
+        em.flush();
+        return em.createQuery("""
+                        UPDATE JpaProdutoEntity p SET p.estoque = p.estoque + :ajuste
+                        WHERE p.id = :id AND p.estoque + :ajuste >= 0
+                        """)
+                .setParameter("ajuste", ajuste).setParameter("id", id).executeUpdate() == 1;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean definirEstoque(Long id, int novo, int esperado) {
+        em.flush();
+        return em.createQuery("""
+                        UPDATE JpaProdutoEntity p SET p.estoque = :novo WHERE p.id = :id AND p.estoque = :esperado
+                        """)
+                .setParameter("novo", novo).setParameter("id", id).setParameter("esperado", esperado)
+                .executeUpdate() == 1;
+    }
+
+    @Override
+    public int estoqueAtual(Long id) {
+        return em.createQuery("SELECT p.estoque FROM JpaProdutoEntity p WHERE p.id = :id", Integer.class)
+                .setParameter("id", id).getResultStream().findFirst().orElseThrow();
     }
 
 }

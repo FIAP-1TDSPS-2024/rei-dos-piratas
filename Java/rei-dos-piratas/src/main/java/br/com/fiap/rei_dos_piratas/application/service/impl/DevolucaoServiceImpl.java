@@ -5,6 +5,7 @@ import br.com.fiap.rei_dos_piratas.application.service.EmailService;
 import br.com.fiap.rei_dos_piratas.domain.gateway.ExecutorTransacional;
 import br.com.fiap.rei_dos_piratas.domain.gateway.ItemEmail;
 import br.com.fiap.rei_dos_piratas.domain.Enum.TipoEmailEnum;
+import br.com.fiap.rei_dos_piratas.application.service.EstoqueService;
 import br.com.fiap.rei_dos_piratas.application.service.EstornoPagamentoService;
 import br.com.fiap.rei_dos_piratas.domain.Enum.StatusDevolucaoEnum;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.WrongStatusException;
@@ -42,6 +43,8 @@ public class DevolucaoServiceImpl implements DevolucaoService {
 
     private final ExecutorTransacional executorTransacional;
 
+    private final EstoqueService estoqueService;
+
     private final EmailService emailService;
 
     /** Endereço público da loja (APP_URL_LOJA), para o link da devolução no e-mail. */
@@ -49,7 +52,8 @@ public class DevolucaoServiceImpl implements DevolucaoService {
 
     public DevolucaoServiceImpl(DevolucaoRepository repository, GatewayFrete gatewayFrete, Long servicoEntregaDevolucao,
                                 EstornoPagamentoService estornoPagamentoService, ExecutorTransacional executorTransacional,
-                                EmailService emailService, String urlLoja) {
+                                EstoqueService estoqueService, EmailService emailService, String urlLoja) {
+        this.estoqueService = estoqueService;
         this.estornoPagamentoService = estornoPagamentoService;
         this.executorTransacional = executorTransacional;
         this.emailService = emailService;
@@ -267,7 +271,7 @@ devolucao.setAprovada(true);
      * O funcionário conclui a devolução depois de receber e conferir os itens: o cliente é reembolsado
      * pelo valor dos itens (e do frete de ida no arrependimento do pedido inteiro). Uma vez por devolução.
      */
-    public Devolucao concluirDevolucao(Long id) {
+    public Devolucao concluirDevolucao(Long id, boolean devolverAoEstoque) {
         log.info("[SERVICE-DEVOLUCAO] Concluindo devolução ID={}", id);
         Devolucao devolucao = repository.findById(id);
         if (devolucao.getStatus() != StatusDevolucaoEnum.RETORNADO) {
@@ -279,7 +283,14 @@ devolucao.setAprovada(true);
         BigDecimal valor = devolucao.valorAReembolsar();
         log.info("[SERVICE-DEVOLUCAO] Reembolsando R${} da devolução ID={} do pedido ID={}", valor, id, pedidoId);
         this.estornoPagamentoService.estornar(pedidoId,
-                pedido -> pedido.getPagamento().solicitarEstorno(OrigemEstornoEnum.DEVOLUCAO, id, valor),
+                pedido -> {
+                    Estorno estorno = pedido.getPagamento().solicitarEstorno(OrigemEstornoEnum.DEVOLUCAO, id, valor);
+                    // Na transação que registra o estorno, aceito uma vez por devolução: o estoque não volta duas vezes
+                    if (devolverAoEstoque) {
+                        this.estoqueService.devolverItens(devolucao);
+                    }
+                    return estorno;
+                },
                 "Devolução " + id + " do pedido " + pedidoId);
         // Sem transação aberta aqui: o estorno já foi registrado (e solicitado ao Asaas)
         this.enviarEmail(id, this.emailDeConclusao(devolucao, valor));

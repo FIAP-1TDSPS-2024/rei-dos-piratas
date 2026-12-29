@@ -118,12 +118,21 @@ class DevolucaoMvcControllerTest {
                 .andExpect(redirectedUrl("/web/devolucoes/4"))
                 .andExpect(flash().attribute("successMessage", containsString("estorno")));
 
-        verify(devolucoes).concluirDevolucao(4L);
+        verify(devolucoes).concluirDevolucao(4L, false);
+    }
+
+    @Test
+    void concluirComAOpcaoMarcadaDevolveOsItensAoEstoque() throws Exception {
+        mvc.perform(post("/web/devolucoes/4/concluir").param("devolverAoEstoque", "true"))
+                .andExpect(redirectedUrl("/web/devolucoes/4"))
+                .andExpect(flash().attribute("successMessage", containsString("voltaram ao estoque")));
+
+        verify(devolucoes).concluirDevolucao(4L, true);
     }
 
     @Test
     void concluirAntesDoRetornoDeveMostrarAMensagemDaRegra() throws Exception {
-        when(devolucoes.concluirDevolucao(4L)).thenThrow(new WrongStatusException("A devolução só pode ser concluída depois que os itens retornarem à loja."));
+        when(devolucoes.concluirDevolucao(4L, false)).thenThrow(new WrongStatusException("A devolução só pode ser concluída depois que os itens retornarem à loja."));
 
         mvc.perform(post("/web/devolucoes/4/concluir"))
                 .andExpect(redirectedUrl("/web/devolucoes/4"))

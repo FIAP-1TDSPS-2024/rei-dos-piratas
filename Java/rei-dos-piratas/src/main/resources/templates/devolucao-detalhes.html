@@ -75,6 +75,10 @@
             Pague o frete de retorno na lista de devoluções em PREPARANDO_RETORNO.</p>
         <form th:if="${devolucao.status.name() == 'RETORNADO'}" th:action="@{/web/devolucoes/{id}/concluir(id=${devolucao.id})}" method="post"
               onsubmit="return confirm('Confirma que os itens foram recebidos e conferidos? O estorno será solicitado ao Asaas.');">
+            <label class="flex items-center gap-2 mb-3 text-sm">
+                <input type="checkbox" name="devolverAoEstoque" value="true" class="w-6 h-6">
+                Devolver os itens ao estoque (só se puderem ser vendidos de novo)
+            </label>
             <button type="submit" class="px-4 py-2 bg-gray-900 text-white rounded-xl text-sm font-bold">Concluir e estornar ao cliente</button>
         </form>
     </section>

@@ -14,7 +14,7 @@ import br.com.fiap.rei_dos_piratas.interfaces.controller.ProdutoController;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.GeneroOutDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.ProdutoInDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.ProdutoOutDto;
-import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.UrlPreassinadaOutDto;
+import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.UrlImagemOutDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.UploadImagemProdutoOutDto;
 
 import java.util.List;
@@ -102,7 +102,7 @@ public class ProdutoControllerImpl implements ProdutoController {
     }
 
     @Override
-    public UrlPreassinadaOutDto gerarUrlPreAssinadaVisualizacao(String key) {
-        return new UrlPreassinadaOutDto(this.service.gerarUrlPreAssinadaVisualizacao(key));
+    public UrlImagemOutDto urlPublicaDaImagem(String key) {
+        return new UrlImagemOutDto(this.service.urlPublicaDaImagem(key));
     }
 }

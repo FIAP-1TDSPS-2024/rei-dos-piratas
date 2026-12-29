@@ -185,6 +185,17 @@
                     <span>Devoluções</span>
                 </a>
 
+                <!-- Funcionario: Estoque -->
+                <a sec:authorize="hasRole('PRODUTO_WRITE')"
+                   th:href="@{/web/produtos/estoque/editar}"
+                   class="flex flex-col items-center text-gray-900 hover:text-gray-700 transition text-xs font-medium">
+                    <svg class="w-6 h-6 mb-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                              d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
+                    </svg>
+                    <span>Estoque</span>
+                </a>
+
                 <!-- Funcionario: Informações fiscais -->
                 <a sec:authorize="hasRole('PRODUTO_WRITE')"
                    th:href="@{/web/informacoes-fiscais}"

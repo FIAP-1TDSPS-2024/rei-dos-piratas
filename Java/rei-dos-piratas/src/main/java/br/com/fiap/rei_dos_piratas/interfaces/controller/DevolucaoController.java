@@ -19,7 +19,7 @@ public interface DevolucaoController {
     DevolucaoOutDto aprovarDevolucao(Long id);
     String organizarDevolucoesParaEnvio(List<Long> devolucoes);
     DevolucaoOutDto recusarDevolucao(Long id);
-    DevolucaoOutDto concluirDevolucao(Long id);
+    DevolucaoOutDto concluirDevolucao(Long id, boolean devolverAoEstoque);
 
     List<MotivoDevolucaoOutDto> listarMotivos();
 }

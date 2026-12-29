@@ -120,8 +120,8 @@ public class DevolucaoControllerImpl implements DevolucaoController {
     }
 
     @Override
-    public DevolucaoOutDto concluirDevolucao(Long id) {
-        return DevolucaoDtoMapper.toDto(service.concluirDevolucao(id));
+    public DevolucaoOutDto concluirDevolucao(Long id, boolean devolverAoEstoque) {
+        return DevolucaoDtoMapper.toDto(service.concluirDevolucao(id, devolverAoEstoque));
     }
 
     @Override

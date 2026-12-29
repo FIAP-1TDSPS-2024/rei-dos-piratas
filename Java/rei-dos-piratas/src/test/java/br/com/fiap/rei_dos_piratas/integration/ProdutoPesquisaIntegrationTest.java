@@ -202,7 +202,8 @@ class ProdutoPesquisaIntegrationTest {
     void filtraPorCondicaoPromocaoEEstoque() {
         alterar(romance, p -> p.setCondicao(CondicaoEnum.USADO));
         alterar(desconto, p -> p.setPrecoOriginal(new BigDecimal("99.90")));
-        alterar(edicaoEspecial, p -> p.setEstoque(0));
+        // A edição do produto não muda o estoque
+        produtos.ajustarEstoque(edicaoEspecial.getId(), -edicaoEspecial.getEstoque());
 
         assertThat(filtrar(null, CondicaoEnum.USADO, false, false)).containsExactly(romance.getId());
         assertThat(filtrar(null, null, true, false)).containsExactly(desconto.getId());

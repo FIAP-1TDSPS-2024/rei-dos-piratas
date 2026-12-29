@@ -9,6 +9,7 @@ import br.com.fiap.rei_dos_piratas.domain.exceptions.ValidacaoException;
 import br.com.fiap.rei_dos_piratas.domain.repository.ClienteRepository;
 import br.com.fiap.rei_dos_piratas.domain.repository.PerfilRepository;
 import br.com.fiap.rei_dos_piratas.application.service.UsuarioAtualService;
+import br.com.fiap.rei_dos_piratas.domain.gateway.ExecutorTransacional;
 import br.com.fiap.rei_dos_piratas.domain.gateway.GatewayPagamento;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
@@ -35,8 +36,9 @@ public class ClienteServiceImpl implements ClienteService {
     private final ContaRepository contas;
     private final UsuarioAtualService usuarioAtual;
     private final GatewayPagamento gatewayPagamento;
+    private final ExecutorTransacional executorTransacional;
 
-    public ClienteServiceImpl(ClienteRepository repository, SenhaService passwordEncoder, PerfilRepository perfilRepository, Validator validator, ContaRepository contas, UsuarioAtualService usuarioAtual, GatewayPagamento gatewayPagamento) {
+    public ClienteServiceImpl(ClienteRepository repository, SenhaService passwordEncoder, PerfilRepository perfilRepository, Validator validator, ContaRepository contas, UsuarioAtualService usuarioAtual, GatewayPagamento gatewayPagamento, ExecutorTransacional executorTransacional) {
         this.repository = repository;
         this.passwordEncoder = passwordEncoder;
         this.perfilRepository = perfilRepository;
@@ -44,6 +46,7 @@ public class ClienteServiceImpl implements ClienteService {
         this.contas = contas;
         this.usuarioAtual = usuarioAtual;
         this.gatewayPagamento = gatewayPagamento;
+        this.executorTransacional = executorTransacional;
     }
 
     @Override
@@ -175,9 +178,17 @@ public class ClienteServiceImpl implements ClienteService {
         String idCobranca = this.gatewayPagamento.registrarCliente(cliente, endereco);
 
         log.info("[COBRANCA - CLIENTE] Criado cliente de cobrança com ID {} para o cliente ID={}", idCobranca, cliente.getId());
-        cliente.setIdCobranca(idCobranca);
+        return this.executorTransacional.emTransacao(() -> this.registrarIdCobranca(cliente.getId(), idCobranca));
+    }
 
-        return this.update(cliente);
+    /** Relê o cliente: ele pode ter mudado os dados, ou outra compra tê-lo cadastrado, enquanto o fornecedor respondia. */
+    private Cliente registrarIdCobranca(Long clienteId, String idCobranca) {
+        Cliente atual = this.findById(clienteId);
+        if (atual.getIdCobranca() != null && !atual.getIdCobranca().isBlank()) {
+            return atual;
+        }
+        atual.setIdCobranca(idCobranca);
+        return this.repository.update(atual);
     }
 
     private void validar(Cliente cliente) {

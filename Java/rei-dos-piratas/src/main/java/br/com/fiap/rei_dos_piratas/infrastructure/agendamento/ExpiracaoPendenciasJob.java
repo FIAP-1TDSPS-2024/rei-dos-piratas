@@ -11,7 +11,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
- * Rotinas periódicas que resolvem o que ficou parado: pedidos de cartão sem cobrança (o Asaas não respondeu na
+ * Rotinas periódicas que resolvem o que ficou parado: pedidos sem cobrança (o Asaas não respondeu na
  * criação) e cadastros com e-mail nunca confirmado. Cada item é idempotente, então várias instâncias podem rodar.
  * O relógio deve estar no fuso em que {@code Pagamento.dataCriacao} e {@code Usuario.dataCadastro} são gravados.
  */
@@ -21,23 +21,23 @@ public class ExpiracaoPendenciasJob {
     private final PedidoService pedidos;
     private final ConfirmacaoEmailService cadastros;
     private final Clock clock;
-    private final Duration prazoPedidoCartao;
+    private final Duration prazoPedidoSemCobranca;
     private final int diasCadastroPendente;
 
     public ExpiracaoPendenciasJob(PedidoService pedidos, ConfirmacaoEmailService cadastros, Clock clock,
-                                  Duration prazoPedidoCartao, int diasCadastroPendente) {
+                                  Duration prazoPedidoSemCobranca, int diasCadastroPendente) {
         this.pedidos = pedidos;
         this.cadastros = cadastros;
         this.clock = clock;
-        this.prazoPedidoCartao = prazoPedidoCartao;
+        this.prazoPedidoSemCobranca = prazoPedidoSemCobranca;
         this.diasCadastroPendente = diasCadastroPendente;
     }
 
     @Scheduled(initialDelayString = "${app.expiracao.atraso-inicial:PT2M}", fixedDelayString = "${app.expiracao.intervalo:PT10M}")
-    public void expirarPedidosDeCartao() {
-        int cancelados = this.pedidos.expirarPedidosDeCartaoSemCobranca(LocalDateTime.now(this.clock).minus(this.prazoPedidoCartao));
+    public void expirarPedidosPresos() {
+        int cancelados = this.pedidos.expirarPedidosSemCobranca(LocalDateTime.now(this.clock).minus(this.prazoPedidoSemCobranca));
         if (cancelados > 0) {
-            log.info("[EXPIRACAO] {} pedido(s) de cartão sem cobrança cancelado(s)", cancelados);
+            log.info("[EXPIRACAO] {} pedido(s) sem cobrança cancelado(s)", cancelados);
         }
     }
 

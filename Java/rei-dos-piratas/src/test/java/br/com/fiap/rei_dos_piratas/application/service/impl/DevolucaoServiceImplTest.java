@@ -35,6 +35,7 @@ class DevolucaoServiceImplTest {
     private static final String URL_LOJA = "https://loja.test";
     private br.com.fiap.rei_dos_piratas.application.service.EmailService emailService;
     private PedidoServiceImplTest.ExecutorTransacionalFalso executor;
+    private final br.com.fiap.rei_dos_piratas.application.service.EstoqueService estoqueService = mock(br.com.fiap.rei_dos_piratas.application.service.EstoqueService.class);
 
     @BeforeEach
     void setUp() {
@@ -44,7 +45,7 @@ class DevolucaoServiceImplTest {
         emailService = mock(br.com.fiap.rei_dos_piratas.application.service.EmailService.class);
         executor = new PedidoServiceImplTest.ExecutorTransacionalFalso();
         service = new DevolucaoServiceImpl(repository, gatewayFrete, SERVICO_DEVOLUCAO_CONFIGURADO, estornoPagamentoService,
-                executor, emailService, URL_LOJA);
+                executor, estoqueService, emailService, URL_LOJA);
     }
 
     private Devolucao prepararDevolucao(List<Long> ids) {
@@ -217,7 +218,7 @@ class DevolucaoServiceImplTest {
     void aprovarDevolucao_SemServicoNaDevolucaoESemConfiguracaoDeveFalharComMensagemClara() {
         devolucaoAprovavelSemServicoDeEntrega();
         DevolucaoServiceImpl semConfiguracao = new DevolucaoServiceImpl(repository, gatewayFrete, null, estornoPagamentoService,
-                executor, emailService, URL_LOJA);
+                executor, estoqueService, emailService, URL_LOJA);
 
         assertThatThrownBy(() -> semConfiguracao.aprovarDevolucao(1L))
                 .isInstanceOf(IllegalStateException.class)
@@ -301,7 +302,7 @@ class DevolucaoServiceImplTest {
         });
 
         // Act
-        service.concluirDevolucao(7L);
+        service.concluirDevolucao(7L, false);
 
         // Assert
         verify(estornoPagamentoService).estornar(eq(10L), any(), eq("Devolução 7 do pedido 10"));
@@ -312,13 +313,50 @@ class DevolucaoServiceImplTest {
         });
     }
 
+    private void estornoRegistradoNaTransacao() {
+        Pedido pedidoDoPagamento = new Pedido();
+        br.com.fiap.rei_dos_piratas.domain.entity.Pagamento pagamento =
+                br.com.fiap.rei_dos_piratas.domain.entity.Pagamento.pendente(br.com.fiap.rei_dos_piratas.domain.Enum.TipoPagamentoEnum.PIX);
+        pagamento.setValor(new BigDecimal("113.00"));
+        pagamento.setStatus(br.com.fiap.rei_dos_piratas.domain.Enum.StatusPagamentoEnum.RECEBIDO);
+        pedidoDoPagamento.setPagamento(pagamento);
+        when(estornoPagamentoService.estornar(eq(10L), any(), any())).thenAnswer(inv -> {
+            java.util.function.Function<Pedido, br.com.fiap.rei_dos_piratas.domain.entity.Estorno> registrar = inv.getArgument(1);
+            registrar.apply(pedidoDoPagamento);
+            return pedidoDoPagamento;
+        });
+    }
+
+    @Test
+    void concluirDevolucao_ComItensBonsDevolveAoEstoqueNaTransacaoDoEstorno() {
+        Devolucao devolucao = devolucaoRetornada(StatusDevolucaoEnum.RETORNADO);
+
+        // Sem a transação que registra o estorno, o estoque não muda
+        service.concluirDevolucao(7L, true);
+        verifyNoInteractions(estoqueService);
+
+        estornoRegistradoNaTransacao();
+        service.concluirDevolucao(7L, true);
+        verify(estoqueService).devolverItens(devolucao);
+    }
+
+    @Test
+    void concluirDevolucao_ComItensDanificadosNaoMexeNoEstoque() {
+        devolucaoRetornada(StatusDevolucaoEnum.RETORNADO);
+        estornoRegistradoNaTransacao();
+
+        service.concluirDevolucao(7L, false);
+
+        verifyNoInteractions(estoqueService);
+    }
+
     @Test
     void concluirDevolucao_QueAindaNaoRetornouDeveSerRecusadaSemEstornar() {
         // Arrange: o funcionário só conclui depois de receber e conferir o produto
         devolucaoRetornada(StatusDevolucaoEnum.EM_RETORNO);
 
         // Act & Assert
-        assertThatThrownBy(() -> service.concluirDevolucao(7L))
+        assertThatThrownBy(() -> service.concluirDevolucao(7L, false))
                 .isInstanceOf(br.com.fiap.rei_dos_piratas.domain.exceptions.WrongStatusException.class);
         verifyNoInteractions(estornoPagamentoService);
     }
@@ -476,7 +514,7 @@ class DevolucaoServiceImplTest {
         devolucao.getPedido().setCliente(clienteDaDevolucao());
         estornoAceito();
 
-        service.concluirDevolucao(7L);
+        service.concluirDevolucao(7L, false);
 
         var email = emailEnviado();
         assertThat(email.destinatario()).isSameAs(devolucao.getPedido().getCliente());
@@ -495,7 +533,7 @@ class DevolucaoServiceImplTest {
         devolucao.getPedido().setCliente(clienteDaDevolucao());
         estornoAceito();
 
-        service.concluirDevolucao(7L);
+        service.concluirDevolucao(7L, false);
 
         var ordem = inOrder(estornoPagamentoService, emailService);
         ordem.verify(estornoPagamentoService).estornar(eq(10L), any(), any());
@@ -506,7 +544,7 @@ class DevolucaoServiceImplTest {
     void concluirDevolucao_QueAindaNaoRetornouNaoEnviaEmail() {
         devolucaoRetornada(StatusDevolucaoEnum.EM_RETORNO);
 
-        assertThatThrownBy(() -> service.concluirDevolucao(7L))
+        assertThatThrownBy(() -> service.concluirDevolucao(7L, false))
                 .isInstanceOf(br.com.fiap.rei_dos_piratas.domain.exceptions.WrongStatusException.class);
 
         verify(emailService, never()).enviar(any());
@@ -519,7 +557,7 @@ class DevolucaoServiceImplTest {
         when(estornoPagamentoService.estornar(eq(10L), any(), any()))
                 .thenThrow(new RegraDeNegocioException("A devolução já foi estornada."));
 
-        assertThatThrownBy(() -> service.concluirDevolucao(7L)).isInstanceOf(RegraDeNegocioException.class);
+        assertThatThrownBy(() -> service.concluirDevolucao(7L, false)).isInstanceOf(RegraDeNegocioException.class);
 
         verify(emailService, never()).enviar(any());
     }
@@ -531,6 +569,6 @@ class DevolucaoServiceImplTest {
         when(emailService.enviar(any())).thenThrow(
                 new br.com.fiap.rei_dos_piratas.domain.exceptions.EnvioEmailException("SMTP indisponível"));
 
-        assertThatCode(() -> service.concluirDevolucao(7L)).doesNotThrowAnyException();
+        assertThatCode(() -> service.concluirDevolucao(7L, false)).doesNotThrowAnyException();
     }
 }

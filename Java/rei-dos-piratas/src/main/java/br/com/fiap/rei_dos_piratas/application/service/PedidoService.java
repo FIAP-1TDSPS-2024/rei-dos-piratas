@@ -19,6 +19,7 @@ public interface PedidoService {
     Page<Pedido> findAll(int pageNumber, int pageSize);
     Page<Pedido> findAllByStatus(int pageNumber, int pageSize, StatusEnum status);
     Pedido findById(Long id);
+    /** PIX ou boleto; cartão exige os dados do cartão e é recusado aqui. Não chame de dentro de uma transação. */
     Pedido fazerPedido(Pedido pedido);
 
     /**
@@ -43,10 +44,10 @@ public interface PedidoService {
     void processarEventoCobranca(Long pedidoId, EventoPagamento evento);
 
     /**
-     * Resolve os pedidos de cartão que ficaram sem cobrança (a criação ficou sem resposta do fornecedor) e cujo
+     * Resolve os pedidos (cartão, PIX ou boleto) que ficaram sem cobrança (a criação ficou sem resposta do fornecedor) e cujo
      * pagamento foi criado antes de {@code limite}: com cobrança no fornecedor, grava o id e o evento decide; sem
      * cobrança, cancela e devolve as reservas. Fornecedor sem resposta: o pedido fica para a próxima rodada.
      * Devolve quantos pedidos foram cancelados.
      */
-    int expirarPedidosDeCartaoSemCobranca(java.time.LocalDateTime limite);
+    int expirarPedidosSemCobranca(java.time.LocalDateTime limite);
 }

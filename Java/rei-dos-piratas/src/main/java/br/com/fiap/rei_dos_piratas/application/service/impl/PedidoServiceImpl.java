@@ -6,14 +6,12 @@ import br.com.fiap.rei_dos_piratas.domain.entity.fiscal.NotaFiscal;
 import br.com.fiap.rei_dos_piratas.domain.entity.*;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.ApiExternaException;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.CobrancaSemRespostaException;
-import br.com.fiap.rei_dos_piratas.domain.exceptions.EstoqueInsuficienteException;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.PagamentoRecusadoException;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.ResourceNotFoundException;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.WrongStatusException;
 import br.com.fiap.rei_dos_piratas.domain.repository.DadosEmpresaRepository;
 import br.com.fiap.rei_dos_piratas.domain.repository.PedidoRepository;
-import br.com.fiap.rei_dos_piratas.domain.repository.ProdutoRepository;
 import br.com.fiap.rei_dos_piratas.domain.gateway.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,7 +30,7 @@ public class PedidoServiceImpl implements PedidoService {
 
     private final PedidoRepository repository;
 
-    private final ProdutoRepository produtoRepository;
+    private final EstoqueService estoqueService;
 
     private final EnderecoService enderecoService;
     
@@ -58,7 +56,7 @@ public class PedidoServiceImpl implements PedidoService {
     private final CupomPedidoService cupomPedidoService;
     private final String urlLoja;
 
-    public PedidoServiceImpl(PedidoRepository repository, ProdutoRepository produtoRepository, EnderecoService enderecoService, DadosEmpresaRepository dadosEmpresaRepository, FreteService freteService, GatewayFrete gatewayFrete, ClienteService clienteService, GatewayPagamento gatewayPagamento, UsuarioAtualService usuarioAtual,
+    public PedidoServiceImpl(PedidoRepository repository, EstoqueService estoqueService, EnderecoService enderecoService, DadosEmpresaRepository dadosEmpresaRepository, FreteService freteService, GatewayFrete gatewayFrete, ClienteService clienteService, GatewayPagamento gatewayPagamento, UsuarioAtualService usuarioAtual,
                              CartaoService cartaoService, RegraParcelamento regraParcelamento, RegraBoleto regraBoleto,
                              ExecutorTransacional executorTransacional, EstornoPagamentoService estornoPagamentoService,
                              EmissaoNotaFiscalService emissaoNotaFiscalService, NotaFiscalService notaFiscalService, EmailService emailService,
@@ -73,7 +71,7 @@ public class PedidoServiceImpl implements PedidoService {
         this.estornoPagamentoService = estornoPagamentoService;
         this.usuarioAtual = usuarioAtual;
         this.repository = repository;
-        this.produtoRepository = produtoRepository;
+        this.estoqueService = estoqueService;
         this.enderecoService = enderecoService;
         this.dadosEmpresaRepository = dadosEmpresaRepository;
         this.freteService = freteService;
@@ -137,21 +135,20 @@ public class PedidoServiceImpl implements PedidoService {
         }
     }
 
-    @Transactional
     @Override
     public Pedido fazerPedido(Pedido pedido) {
-        Pedido pedidoCriado = this.criarPedido(pedido);
-        // PIX/boleto: o Asaas não exige o IP do comprador
-        return this.criarCobrancaPedido(pedidoCriado, null);
+        return this.fazerPedido(pedido, null);
     }
 
     /**
-     * Cartão, em três passos para nunca haver cobrança sem pedido gravado:
+     * Três passos para nunca haver cobrança sem pedido gravado, nem linha do produto ou do cupom travada enquanto o
+     * fornecedor responde:
      * <ol>
-     *   <li>T1: grava o pedido (estoque baixado, AGUARDANDO_PAGAMENTO / PENDENTE) e confirma;</li>
-     *   <li>sem transação: tokeniza e cobra no fornecedor (até 60s, sem segurar conexão do banco);</li>
+     *   <li>T1: grava o pedido (estoque baixado, cupom reservado, AGUARDANDO_PAGAMENTO / PENDENTE) e confirma;</li>
+     *   <li>sem transação: tokeniza (cartão) e cobra no fornecedor (até 60s, sem segurar conexão do banco);</li>
      *   <li>T2: relê o pedido (o evento do fornecedor pode ter chegado antes) e registra o resultado.</li>
      * </ol>
+     * O frete e o cadastro do cliente no fornecedor vêm antes da T1, também sem transação.
      * Recusa grava CANCELADO + RECUSADO e propaga; erro do fornecedor (cobrança certamente não criada)
      * cancela e propaga; sem resposta, o pedido fica pendente e o evento de pagamento resolve (sem nova tentativa).
      * Não é {@code @Transactional}: as transações são abertas pelo {@link ExecutorTransacional}.
@@ -159,8 +156,7 @@ public class PedidoServiceImpl implements PedidoService {
     @Override
     public Pedido fazerPedido(Pedido pedido, PagamentoCartao pagamentoCartao) {
         if (!TipoPagamentoEnum.CREDIT_CARD.equals(pedido.getTipoPagamento())) {
-            // Autochamada não passa pelo proxy do @Transactional: abre a transação explicitamente
-            return this.executorTransacional.emTransacao(() -> this.fazerPedido(pedido));
+            return this.fazerPedidoSemCartao(pedido);
         }
 
         if (pagamentoCartao == null) {
@@ -169,7 +165,7 @@ public class PedidoServiceImpl implements PedidoService {
         }
 
         pedido.getPagamento().setParcelas(pagamentoCartao.parcelas());
-        Pedido pedidoCriado = this.executorTransacional.emTransacao(() -> this.criarPedido(pedido));
+        Pedido pedidoCriado = this.criarPedido(pedido);
         Long pedidoId = pedidoCriado.getId();
 
         CartaoCliente cartao;
@@ -204,6 +200,72 @@ public class PedidoServiceImpl implements PedidoService {
         }
 
         return this.executorTransacional.emTransacao(() -> this.registrarCobrancaDoCartao(pedidoId, cartao, cobranca));
+    }
+
+    /** PIX e boleto: mesma sequência do cartão, sem tokenização. A cobrança nasce pendente. */
+    private Pedido fazerPedidoSemCartao(Pedido pedido) {
+        Pedido pedidoCriado = this.criarPedido(pedido);
+        Long pedidoId = pedidoCriado.getId();
+        // PIX/boleto: o Asaas não exige o IP do comprador
+        SolicitacaoCobranca solicitacao = SolicitacaoCobranca.para(
+                pedidoCriado, this.regraBoleto, LocalDate.now(FUSO_LOJA), null);
+
+        CobrancaCriada cobranca;
+        try {
+            cobranca = this.gatewayPagamento.criarCobranca(solicitacao);
+        } catch (CobrancaSemRespostaException e) {
+            // A cobrança pode existir: não repete. O evento ou a rotina de expiração resolve
+            log.warn("Cobrança do pedido ID={} sem resposta do fornecedor — pedido mantido pendente", pedidoId);
+            return this.executorTransacional.emTransacao(() -> this.registrarVencimentoDoBoleto(pedidoId, solicitacao));
+        } catch (ApiExternaException | PagamentoRecusadoException e) {
+            this.executorTransacional.emTransacaoSemRetorno(() -> this.cancelarPorFalhaNaCobranca(pedidoId));
+            throw e;
+        }
+
+        Pedido registrado = this.executorTransacional.emTransacao(
+                () -> this.registrarCobrancaPendente(pedidoId, solicitacao, cobranca));
+        if (registrado.getPagamento().getStatus() == StatusPagamentoEnum.CANCELADO) {
+            // Cancelado enquanto o fornecedor respondia: quem cancelou ainda não tinha o id da cobrança
+            this.cancelarCobrancaPendente(pedidoId, cobranca.idCobranca());
+        }
+        return registrado;
+    }
+
+    /** T2 de PIX/boleto: só os dados da cobrança. O status fica como está (o evento pode ter chegado antes). */
+    private Pedido registrarCobrancaPendente(Long pedidoId, SolicitacaoCobranca solicitacao, CobrancaCriada cobranca) {
+        Pedido pedido = this.repository.findById(pedidoId);
+        Pagamento pagamento = pedido.getPagamento();
+        if (pagamento.getIdCobranca() == null) {
+            pagamento.setIdCobranca(cobranca.idCobranca());
+        }
+        pagamento.setValorLiquido(cobranca.valorLiquido());
+        if (TipoPagamentoEnum.BOLETO.equals(solicitacao.tipo())) {
+            pagamento.setUrlBoleto(cobranca.urlBoleto());
+            pagamento.setDataVencimento(solicitacao.vencimento());
+        }
+        log.info("Cobrança registrada: pedido ID={}, cobrança ID={}, status do pagamento={}",
+                pedidoId, pagamento.getIdCobranca(), pagamento.getStatus());
+        return this.repository.update(pedido);
+    }
+
+    /** Sem resposta do fornecedor: guarda o vencimento pedido (o boleto pode existir) e mantém o resto como está. */
+    private Pedido registrarVencimentoDoBoleto(Long pedidoId, SolicitacaoCobranca solicitacao) {
+        Pedido pedido = this.repository.findById(pedidoId);
+        if (!TipoPagamentoEnum.BOLETO.equals(solicitacao.tipo())) {
+            return pedido;
+        }
+        pedido.getPagamento().setDataVencimento(solicitacao.vencimento());
+        return this.repository.update(pedido);
+    }
+
+    /** Fora de transação. A falha não sobe: se a cobrança for paga mesmo assim, o pagamento é estornado. */
+    private void cancelarCobrancaPendente(Long pedidoId, String idCobranca) {
+        try {
+            this.gatewayPagamento.cancelarCobranca(idCobranca);
+        } catch (RuntimeException e) {
+            log.warn("Não foi possível cancelar a cobrança {} do pedido ID={} no fornecedor: {} — se for paga, será estornada",
+                    idCobranca, pedidoId, e.getMessage());
+        }
     }
 
     /** T2 do cartão aprovado ou em análise. Idempotente com o evento de pagamento, que pode ter chegado antes. */
@@ -303,6 +365,10 @@ public class PedidoServiceImpl implements PedidoService {
         pedido.setValorTotal(pedido.calcularValorTotal());
     }
 
+    /**
+     * Prepara e grava o pedido. Frete e cadastro do cliente falam com fornecedores e ficam fora da transação; só a
+     * gravação, a baixa do estoque e a reserva do cupom, que travam linhas, ficam nela (T1).
+     */
     private Pedido criarPedido(Pedido pedido) {
         log.info("Iniciando criação de pedido para cliente ID={}, endereço de entrega CEP={}, serviço de frete ID={}",
                 pedido.getCliente().getId(), pedido.getEnderecoEntrega().getCep(), pedido.getServicoEntrega());
@@ -319,12 +385,19 @@ public class PedidoServiceImpl implements PedidoService {
             this.regraParcelamento.validar(pedido.getValorTotal(), pedido.getPagamento().getParcelas());
         }
 
-        this.verificaEAtualizaEstoqueparaPedido(pedido);
+        this.estoqueService.conferirDisponibilidade(pedido);
 
         Cliente cliente = this.clienteService.obterOuCriarClienteCobranca(pedido.getCliente(), pedido.getEnderecoEntrega());
         pedido.setCliente(cliente);
 
+        return this.executorTransacional.emTransacao(() -> this.gravarPedido(pedido));
+    }
+
+    /** T1. */
+    private Pedido gravarPedido(Pedido pedido) {
         Pedido pedidoCriado = this.repository.create(pedido);
+        // Mesma transação do pedido: se outra compra levou a última unidade, desfaz tudo
+        this.estoqueService.baixarVenda(pedidoCriado);
         // Mesma transação do pedido: reserva atômica do uso; esgotado ou no limite do cliente desfaz tudo
         this.cupomPedidoService.registrarUso(pedidoCriado);
         pedidoCriado.setCodigoCupom(pedido.getCodigoCupom());
@@ -333,33 +406,6 @@ public class PedidoServiceImpl implements PedidoService {
                 pedidoCriado.getId(), pedidoCriado.getStatus(), pedidoCriado.getValorTotal());
 
         return pedidoCriado;
-    }
-
-    private Pedido criarCobrancaPedido(Pedido pedido, String ipRemoto) {
-
-        SolicitacaoCobranca solicitacao = SolicitacaoCobranca.para(pedido, this.regraBoleto, LocalDate.now(FUSO_LOJA), ipRemoto);
-        CobrancaCriada cobranca = this.gatewayPagamento.criarCobranca(solicitacao);
-
-        Pagamento pagamento = pedido.getPagamento();
-        pagamento.setIdCobranca(cobranca.idCobranca());
-        pagamento.setValorLiquido(cobranca.valorLiquido());
-
-        if (TipoPagamentoEnum.BOLETO.equals(pagamento.getTipo())) {
-            pagamento.setUrlBoleto(cobranca.urlBoleto());
-            pagamento.setDataVencimento(solicitacao.vencimento());
-        }
-
-        // Cartão: o fornecedor responde na hora; recusa vem como erro (PagamentoRecusadoException).
-        // Em análise de risco a cobrança fica pendente até o evento de pagamento.
-        if (TipoPagamentoEnum.CREDIT_CARD.equals(pagamento.getTipo()) && cobranca.confirmada()) {
-            pagamento.setStatus(StatusPagamentoEnum.CONFIRMADO);
-            pagamento.setDataConfirmacao(LocalDateTime.now());
-        }
-
-        log.info("Cobrança criada com sucesso: ID={}, valor líquido=R${}, status do pagamento={}",
-                cobranca.idCobranca(), cobranca.valorLiquido(), pagamento.getStatus());
-
-        return this.repository.update(pedido);
     }
 
     /**
@@ -674,17 +720,18 @@ public class PedidoServiceImpl implements PedidoService {
     static final String MOTIVO_CANCELAMENTO_VENCIMENTO = "O prazo para pagamento terminou sem a confirmação do pagamento.";
     static final String MOTIVO_CANCELAMENTO_RECUSA = "O pagamento com cartão não foi aprovado.";
     static final String MOTIVO_CANCELAMENTO_SEM_CONFIRMACAO = "Não conseguimos confirmar o pagamento com a operadora do cartão.";
+    static final String MOTIVO_CANCELAMENTO_SEM_COBRANCA = "Não conseguimos gerar a cobrança do pedido.";
 
     @Override
-    public int expirarPedidosDeCartaoSemCobranca(LocalDateTime limite) {
-        List<Long> ids = this.repository.findCartaoSemCobrancaCriadosAntes(limite);
+    public int expirarPedidosSemCobranca(LocalDateTime limite) {
+        List<Long> ids = this.repository.findSemCobrancaCriadosAntes(limite);
         if (ids.isEmpty()) {
             return 0;
         }
-        log.info("[EXPIRACAO-PEDIDO] {} pedido(s) de cartão sem cobrança para resolver", ids.size());
+        log.info("[EXPIRACAO-PEDIDO] {} pedido(s) sem cobrança para resolver", ids.size());
         int cancelados = 0;
         for (Long pedidoId : ids) {
-            if (this.expirarPedidoDeCartaoSemCobranca(pedidoId)) {
+            if (this.expirarPedidoSemCobranca(pedidoId)) {
                 cancelados++;
             }
         }
@@ -692,7 +739,7 @@ public class PedidoServiceImpl implements PedidoService {
     }
 
     /** Consulta o fornecedor fora de transação e grava o resultado relendo o pedido. Devolve se cancelou. */
-    private boolean expirarPedidoDeCartaoSemCobranca(Long pedidoId) {
+    private boolean expirarPedidoSemCobranca(Long pedidoId) {
         Optional<String> cobranca;
         try {
             cobranca = this.gatewayPagamento.buscarCobrancaDoPedido(pedidoId);
@@ -741,12 +788,14 @@ public class PedidoServiceImpl implements PedidoService {
             log.info("[EXPIRACAO-PEDIDO] Pedido ID={} já foi resolvido (status={}); não será cancelado", pedidoId, pedido.getStatus());
             return null;
         }
-        log.info("[EXPIRACAO-PEDIDO] Cancelando pedido ID={}: cobrança do cartão nunca foi criada", pedidoId);
+        log.info("[EXPIRACAO-PEDIDO] Cancelando pedido ID={}: a cobrança nunca foi criada", pedidoId);
         this.devolverReservas(pedido);
         pedido.setStatus(StatusEnum.CANCELADO);
         pedido.getPagamento().setStatus(StatusPagamentoEnum.CANCELADO);
         this.repository.update(pedido);
-        return this.emailDeCancelamento(pedido, MOTIVO_CANCELAMENTO_SEM_CONFIRMACAO, null);
+        String motivo = TipoPagamentoEnum.CREDIT_CARD.equals(pedido.getPagamento().getTipo())
+                ? MOTIVO_CANCELAMENTO_SEM_CONFIRMACAO : MOTIVO_CANCELAMENTO_SEM_COBRANCA;
+        return this.emailDeCancelamento(pedido, motivo, null);
     }
 
     private static final Set<StatusEnum> ANTES_DA_POSTAGEM = EnumSet.of(StatusEnum.PREPARANDO_ENVIO,
@@ -813,12 +862,7 @@ public class PedidoServiceImpl implements PedidoService {
         log.info("Pedido ID={} cancelado com sucesso", id);
 
         if (cobrancaPendente && pagamento.getIdCobranca() != null) {
-            try {
-                this.gatewayPagamento.cancelarCobranca(pagamento.getIdCobranca());
-            } catch (RuntimeException e) {
-                log.warn("Não foi possível cancelar a cobrança {} do pedido ID={} no fornecedor: {} — se for paga, será estornada",
-                        pagamento.getIdCobranca(), id, e.getMessage());
-            }
+            this.cancelarCobrancaPendente(id, pagamento.getIdCobranca());
         }
         this.enviarEmailDeCancelamento(pedido, null);
         return pedidoCancelado;
@@ -917,18 +961,8 @@ public class PedidoServiceImpl implements PedidoService {
 
     /** Cancelamento: devolve o estoque e o uso do cupom (os dois são idempotentes por chamada única do caminho). */
     private void devolverReservas(Pedido pedido) {
-        this.devolverEstoque(pedido);
+        this.estoqueService.devolverCancelamento(pedido);
         this.cupomPedidoService.liberarUso(pedido.getId());
-    }
-
-    private void devolverEstoque(Pedido pedido) {
-        log.debug("Revertendo estoque de {} produto(s) do pedido ID={}", pedido.getProdutosAdicionados().size(), pedido.getId());
-        pedido.getProdutosAdicionados()
-                .forEach(produto -> {
-                    produto.getProduto().setEstoque(produto.getProduto().getEstoque() + produto.getQuantidade());
-                    log.debug("Estoque do produto ID={} restaurado em {} unidade(s)", produto.getProduto().getId(), produto.getQuantidade());
-                    this.produtoRepository.update(produto.getProduto());
-                });
     }
 
     /**
@@ -1125,32 +1159,6 @@ public class PedidoServiceImpl implements PedidoService {
                     log.warn("Evento de cobrança sem tratamento recebido: event={}, pedido ID={}", evento.tipoOriginal(), pedidoId);
         }
         return EfeitosEvento.NENHUM;
-    }
-
-    private void verificaEAtualizaEstoqueparaPedido(Pedido pedido) {
-        log.debug("Verificando estoque para {} produto(s) do pedido", pedido.getProdutosAdicionados().size());
-        pedido.getProdutosAdicionados()
-                .forEach(produto -> {
-                    // Produto desativado não entra em pedido novo (inclusive o que ficou no carrinho)
-                    produto.getProduto().exigirDisponivel();
-                    if (produto.getProduto().getEstoque() < produto.getQuantidade()) {
-                        log.warn("Estoque insuficiente: produto ID={} '{}' — disponível={}, solicitado={}",
-                                produto.getProduto().getId(), produto.getProduto().getNome(),
-                                produto.getProduto().getEstoque(), produto.getQuantidade());
-                        throw new EstoqueInsuficienteException("Estoque insuficiente! O produto " +
-                                produto.getProduto().getNome() + " de ID " +
-                                produto.getProduto().getId() + " tem apenas " +
-                                produto.getProduto().getEstoque() + " unidades em estoque.");
-                    }
-                });
-
-        pedido.getProdutosAdicionados()
-                .forEach(produto -> {
-                    produto.getProduto().setEstoque(produto.getProduto().getEstoque() - produto.getQuantidade());
-                    log.debug("Estoque do produto ID={} decrementado em {} unidade(s) — novo estoque={}",
-                            produto.getProduto().getId(), produto.getQuantidade(), produto.getProduto().getEstoque());
-                    this.produtoRepository.update(produto.getProduto());
-                });
     }
 
     private Pedido enriquecerPedidoPorFrete(Pedido pedido, EnvioCriado envio) {

@@ -71,4 +71,18 @@ class ImagemProdutoTest {
         assertThat(ImagemProduto.ehUrlLegada(null)).isFalse();
         assertThat(ImagemProduto.ehUrlLegada("javascript:alert(1)")).isFalse();
     }
-}
+
+    @Test
+    void imagemComOTamanhoMinimoExatoEhAceita() {
+        assertThatCode(() -> ImagemProduto.exigirTamanhoMinimo(new DimensoesImagem(500, 500))).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"499,800", "800,499", "100,100"})
+    void imagemMenorQueOMinimoEmQualquerLadoEhRecusadaComAsMedidas(int largura, int altura) {
+        assertThatThrownBy(() -> ImagemProduto.exigirTamanhoMinimo(new DimensoesImagem(largura, altura)))
+                .isInstanceOf(RegraDeNegocioException.class)
+                .hasMessageContaining("500 x 500")
+                .hasMessageContaining(largura + " x " + altura);
+    }
+}

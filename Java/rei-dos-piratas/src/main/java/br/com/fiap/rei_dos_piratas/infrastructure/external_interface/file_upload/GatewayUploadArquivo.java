@@ -1,16 +1,22 @@
 package br.com.fiap.rei_dos_piratas.infrastructure.external_interface.file_upload;
 
+import br.com.fiap.rei_dos_piratas.domain.entity.DimensoesImagem;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.ArmazenamentoArquivoException;
 import br.com.fiap.rei_dos_piratas.domain.gateway.GatewayArquivo;
 import io.awspring.cloud.s3.ObjectMetadata;
 import io.awspring.cloud.s3.S3Exception;
 import io.awspring.cloud.s3.S3Template;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.NestedExceptionUtils;
 import software.amazon.awssdk.core.exception.SdkException;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.net.URL;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
@@ -49,8 +55,14 @@ public class GatewayUploadArquivo implements GatewayArquivo {
     }
 
     @Override
-    public URL gerarUrlPreAssinadaVisualizacao(String key, Duration validade) {
-        return executar("assinar visualização", () -> s3Template.createSignedGetURL(bucket(), key, validade));
+    public Optional<DimensoesImagem> dimensoesDaImagem(String key) {
+        return executar("ler imagem", () -> {
+            try (InputStream conteudo = s3Template.download(bucket(), key).getInputStream()) {
+                return LeitorDimensoesImagem.ler(conteudo);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
     }
 
     @Override
@@ -76,10 +88,17 @@ public class GatewayUploadArquivo implements GatewayArquivo {
     private <T> T executar(String operacao, Supplier<T> chamada) {
         try {
             return chamada.get();
-        } catch (SdkException | S3Exception e) {
-            log.error("[S3] Falha ao {} ({}): {}", operacao, descricao, e.getClass().getSimpleName());
+        } catch (SdkException | S3Exception | UncheckedIOException e) {
+            log.error("[S3] Falha ao {} ({}): {}", operacao, descricao, tipoDaFalha(e));
             throw new ArmazenamentoArquivoException("Não foi possível acessar o armazenamento de " + descricao
                     + " agora. Tente novamente em instantes.");
         }
+    }
+
+    /** Só os tipos: a mensagem das exceções pode trazer a URL ou a chave do objeto. */
+    private static String tipoDaFalha(RuntimeException e) {
+        String tipo = e.getClass().getSimpleName();
+        Throwable causa = NestedExceptionUtils.getRootCause(e);
+        return causa == null ? tipo : tipo + " (causa: " + causa.getClass().getSimpleName() + ")";
     }
 }

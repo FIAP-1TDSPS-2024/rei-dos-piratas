@@ -10,15 +10,15 @@ import java.util.regex.Pattern;
 
 /**
  * Regras da imagem do produto guardada no S3. O produto guarda só a chave do objeto
- * ({@code produtos/<uuid>/imagem.<ext>}); a URL de acesso é gerada (pré-assinada) na leitura.
+ * ({@code produtos/<uuid>/imagem.<ext>}); a URL pública é montada na leitura ({@link EnderecoPublicoImagens}).
  * Produtos antigos podem ter uma URL completa (legado), exibida como está.
  */
 public final class ImagemProduto {
 
     /** Validade da URL de envio: o navegador sobe o arquivo logo depois de pedir. */
     public static final Duration VALIDADE_UPLOAD = Duration.ofMinutes(5);
-    /** Validade da URL de visualização: cobre uma página de catálogo aberta por um tempo. */
-    public static final Duration VALIDADE_VISUALIZACAO = Duration.ofHours(2);
+    /** Menor largura e menor altura aceitas, em pixels (exigência do Google Merchant a partir de 31/01/2027). */
+    public static final int LADO_MINIMO = 500;
 
     private static final String PREFIXO = "produtos/";
     private static final Pattern PADRAO_CHAVE = Pattern.compile(
@@ -37,6 +37,13 @@ public final class ImagemProduto {
 
     public static boolean ehUrlLegada(String valor) {
         return valor != null && (valor.startsWith("https://") || valor.startsWith("http://"));
+    }
+
+    public static void exigirTamanhoMinimo(DimensoesImagem dimensoes) {
+        if (dimensoes.largura() < LADO_MINIMO || dimensoes.altura() < LADO_MINIMO) {
+            throw new RegraDeNegocioException("A imagem deve ter no mínimo " + LADO_MINIMO + " x " + LADO_MINIMO
+                    + " pixels. A enviada tem " + dimensoes.largura() + " x " + dimensoes.altura() + ".");
+        }
     }
 
     /** Garante que o valor é uma chave de imagem de produto (e não uma URL ou outro objeto do bucket). */

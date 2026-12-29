@@ -3,6 +3,7 @@ package br.com.fiap.rei_dos_piratas.application.service.impl;
 import br.com.fiap.rei_dos_piratas.application.service.ProdutoService;
 import br.com.fiap.rei_dos_piratas.application.service.UrlUploadGerada;
 import br.com.fiap.rei_dos_piratas.domain.Enum.TipoImagemEnum;
+import br.com.fiap.rei_dos_piratas.domain.entity.EnderecoPublicoImagens;
 import br.com.fiap.rei_dos_piratas.domain.entity.FiltroProduto;
 import br.com.fiap.rei_dos_piratas.domain.entity.Genero;
 import br.com.fiap.rei_dos_piratas.domain.entity.ImagemProduto;
@@ -46,10 +47,12 @@ public class ProdutoServiceImpl implements ProdutoService {
     private final br.com.fiap.rei_dos_piratas.domain.repository.InformacaoFiscalRepository informacoesFiscais;
     private final GeneroRepository generos;
     private final SerieRepository series;
+    private final EnderecoPublicoImagens enderecoImagens;
 
     public ProdutoServiceImpl(ProdutoRepository repository, Validator validator, GatewayArquivo gatewayArquivo,
                               br.com.fiap.rei_dos_piratas.domain.repository.InformacaoFiscalRepository informacoesFiscais,
-                              GeneroRepository generos, SerieRepository series) {
+                              GeneroRepository generos, SerieRepository series, EnderecoPublicoImagens enderecoImagens) {
+        this.enderecoImagens = enderecoImagens;
         this.series = series;
         this.generos = generos;
         this.informacoesFiscais = informacoesFiscais;
@@ -103,7 +106,7 @@ public class ProdutoServiceImpl implements ProdutoService {
         produto.setInformacaoFiscal(perfilFiscalCadastrado(produto.getInformacaoFiscal().getId()));
         produto.definirGeneros(this.generos.listAll(), null);
         produto.definirSerie(this.series.listAll(), null);
-        exigirImagemEnviada(produto.getEnderecoImagem());
+        exigirImagemValida(produto.getEnderecoImagem());
         Produto produtoCriado = this.repository.create(produto);
         log.info("[PRODUTO] Produto criado com sucesso - ID={}, nome='{}'", produtoCriado.getId(), produtoCriado.getNome());
         return produtoCriado;
@@ -127,7 +130,7 @@ public class ProdutoServiceImpl implements ProdutoService {
             produto.desativar();
         }
         if (atual == null || !Objects.equals(atual.getEnderecoImagem(), produto.getEnderecoImagem())) {
-            exigirImagemEnviada(produto.getEnderecoImagem());
+            exigirImagemValida(produto.getEnderecoImagem());
         }
         Produto produtoAtualizado = this.repository.update(produto);
         if (produtoAtualizado == null) {
@@ -196,10 +199,15 @@ public class ProdutoServiceImpl implements ProdutoService {
     }
 
     @Override
-    public String gerarUrlPreAssinadaVisualizacao(String key) {
-        // Só imagens de produto: o endpoint é público e não pode abrir outros objetos do bucket
+    public String urlPublicaDaImagem(String key) {
+        // Só imagens de produto: o endpoint é público e não informa o endereço de outros objetos
         ImagemProduto.exigirChave(key);
-        return gatewayArquivo.gerarUrlPreAssinadaVisualizacao(key, ImagemProduto.VALIDADE_VISUALIZACAO).toString();
+        String url = enderecoImagens.url(key);
+        if (url == null) {
+            log.error("[PRODUTO] Endereço das imagens não configurado (IMAGENS_URL_BASE ou S3_BUCKET_NAME_PRODUTOS)");
+            throw new ArmazenamentoArquivoException("Endereço das imagens não configurado. Avise o suporte.");
+        }
+        return url;
     }
 
     @Override
@@ -210,21 +218,19 @@ public class ProdutoServiceImpl implements ProdutoService {
         if (!ImagemProduto.ehChave(enderecoImagem)) {
             return null;
         }
-        try {
-            return gatewayArquivo.gerarUrlPreAssinadaVisualizacao(enderecoImagem, ImagemProduto.VALIDADE_VISUALIZACAO).toString();
-        } catch (ArmazenamentoArquivoException e) {
-            // Sem a imagem a vitrine continua funcionando; o detalhe já foi logado no adaptador
-            log.warn("[PRODUTO] Imagem sem URL de visualização: armazenamento indisponível");
-            return null;
-        }
+        return enderecoImagens.url(enderecoImagem);
     }
 
-    private void exigirImagemEnviada(String enderecoImagem) {
+    private void exigirImagemValida(String enderecoImagem) {
         ImagemProduto.exigirChave(enderecoImagem);
         if (!gatewayArquivo.existe(enderecoImagem)) {
             log.warn("[PRODUTO] Imagem informada ainda não foi enviada ao armazenamento");
             throw new RegraDeNegocioException("A imagem do produto ainda não foi enviada. Selecione a imagem novamente.");
         }
+        // Conferido aqui porque o navegador envia direto ao S3: a checagem da tela pode ser contornada
+        ImagemProduto.exigirTamanhoMinimo(gatewayArquivo.dimensoesDaImagem(enderecoImagem)
+                .orElseThrow(() -> new RegraDeNegocioException(
+                        "O arquivo enviado não é uma imagem válida. Envie uma imagem PNG, JPEG ou WEBP.")));
     }
 
     /** O produto chega só com o id do perfil (API ou formulário): usa o perfil cadastrado. */

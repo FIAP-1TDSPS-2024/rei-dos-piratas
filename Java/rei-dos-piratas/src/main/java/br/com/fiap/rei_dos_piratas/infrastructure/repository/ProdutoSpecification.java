@@ -5,6 +5,8 @@ import br.com.fiap.rei_dos_piratas.infrastructure.entity.negocio.JpaSerieEntity;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import br.com.fiap.rei_dos_piratas.domain.Enum.DirecaoOrdenacaoEnum;
+import br.com.fiap.rei_dos_piratas.domain.Enum.OrdenacaoEstoqueEnum;
+import br.com.fiap.rei_dos_piratas.domain.entity.FiltroEstoque;
 import br.com.fiap.rei_dos_piratas.domain.entity.FiltroProduto;
 import br.com.fiap.rei_dos_piratas.domain.entity.TextoBusca;
 import br.com.fiap.rei_dos_piratas.infrastructure.entity.negocio.JpaProdutoEntity;
@@ -45,6 +47,20 @@ public final class ProdutoSpecification {
             }
             return cb.and(criterios.toArray(Predicate[]::new));
         };
+    }
+
+    /** Só com estoque zero. */
+    public static Specification<JpaProdutoEntity> semEstoque() {
+        return (root, query, cb) -> cb.equal(root.get("estoque"), 0);
+    }
+
+    /** Ordem da tela de estoque. O nome normalizado é o começo de texto_busca: a ordem ignora acento e maiúscula. */
+    public static Sort ordem(FiltroEstoque filtro) {
+        if (filtro.ordenarPor() == null) {
+            return ordem(filtro.produto());
+        }
+        Sort.Direction direcao = filtro.direcao() == DirecaoOrdenacaoEnum.DESC ? Sort.Direction.DESC : Sort.Direction.ASC;
+        return Sort.by(direcao, filtro.ordenarPor() == OrdenacaoEstoqueEnum.NOME ? "textoBusca" : "estoque", "id");
     }
 
     /**

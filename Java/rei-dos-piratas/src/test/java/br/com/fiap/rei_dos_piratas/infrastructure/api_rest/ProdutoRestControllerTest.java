@@ -19,7 +19,7 @@ import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.GeneroOutDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.ProdutoInDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.ProdutoOutDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.UploadImagemProdutoOutDto;
-import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.UrlPreassinadaOutDto;
+import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.UrlImagemOutDto;
 import br.com.fiap.rei_dos_piratas.interfaces.exception.GlobalExceptionHandler;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -128,9 +128,9 @@ class ProdutoRestControllerTest {
     }
 
     @Test
-    void gerarUrlPreAssinadaVisualizacao() throws Exception {
-        when(produtoController.gerarUrlPreAssinadaVisualizacao("produtos/capas/capa.jpg"))
-                .thenReturn(new UrlPreassinadaOutDto("https://exemplo.com/capa.jpg?assinatura=temporaria"));
+    void urlPublicaDaImagem() throws Exception {
+        when(produtoController.urlPublicaDaImagem("produtos/capas/capa.jpg"))
+                .thenReturn(new UrlImagemOutDto("https://exemplo.com/capa.jpg?assinatura=temporaria"));
 
         this.mockMvc.perform(get("/produtos/imagem/visualizar")
                         .param("key", "produtos/capas/capa.jpg"))
@@ -182,8 +182,8 @@ class ProdutoRestControllerTest {
     }
 
     @Test
-    void gerarUrlPreAssinadaVisualizacao_KeyInvalidaResponde400() throws Exception {
-        when(produtoController.gerarUrlPreAssinadaVisualizacao("financeiro/relatorio.pdf"))
+    void urlPublicaDaImagem_KeyInvalidaResponde400() throws Exception {
+        when(produtoController.urlPublicaDaImagem("financeiro/relatorio.pdf"))
                 .thenThrow(new RegraDeNegocioException("A imagem do produto é inválida."));
 
         this.mockMvc.perform(get("/produtos/imagem/visualizar").param("key", "financeiro/relatorio.pdf"))

@@ -8,6 +8,7 @@ import br.com.fiap.rei_dos_piratas.application.service.UsuarioAtualService;
 import br.com.fiap.rei_dos_piratas.domain.Enum.TipoPagamentoEnum;
 import br.com.fiap.rei_dos_piratas.domain.entity.*;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException;
+import br.com.fiap.rei_dos_piratas.domain.gateway.ExecutorTransacional;
 import br.com.fiap.rei_dos_piratas.domain.repository.CarrinhoRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,7 +31,10 @@ public class CarrinhoServiceImpl implements CarrinhoService {
 
     private final UsuarioAtualService usuarioAtual;
 
-    public CarrinhoServiceImpl(CarrinhoRepository repository, PedidoService pedidoService, ProdutoService produtoService, ClienteService clienteService, UsuarioAtualService usuarioAtual) {
+    private final ExecutorTransacional executorTransacional;
+
+    public CarrinhoServiceImpl(CarrinhoRepository repository, PedidoService pedidoService, ProdutoService produtoService, ClienteService clienteService, UsuarioAtualService usuarioAtual, ExecutorTransacional executorTransacional) {
+        this.executorTransacional = executorTransacional;
         this.usuarioAtual = usuarioAtual;
         this.repository = repository;
         this.pedidoService = pedidoService;
@@ -151,17 +155,39 @@ public class CarrinhoServiceImpl implements CarrinhoService {
         return carrinhoAtualizado;
     }
 
-    // Precisa da própria anotação: chamado de fora, o proxy só abre a transação no método de entrada
-    @Transactional
     @Override
     public Pedido finalizarCompra(Endereco enderecoEntrega, Long freteServiceId, TipoPagamentoEnum tipoPagamento) {
         return finalizarCompra(enderecoEntrega, freteServiceId, tipoPagamento, null);
     }
 
-    @Transactional
+    /**
+     * Não é {@code @Transactional}: o {@link PedidoService#fazerPedido(Pedido)} fala com o fornecedor de pagamento
+     * entre transações próprias, e uma transação aberta aqui envolveria todas elas.
+     */
     @Override
     public Pedido finalizarCompra(Endereco enderecoEntrega, Long freteServiceId, TipoPagamentoEnum tipoPagamento,
                                   String codigoCupom) {
+        Pedido pedido = this.executorTransacional.emTransacao(
+                () -> this.montarPedido(enderecoEntrega, freteServiceId, tipoPagamento, codigoCupom));
+        Pedido pedidoFinalizado = this.pedidoService.fazerPedido(pedido);
+
+        log.info("[CARRINHO] Compra finalizada com sucesso - pedido ID={} criado para cliente ID={}",
+                pedidoFinalizado.getId(), pedido.getCliente().getId());
+
+        try {
+            this.executorTransacional.emTransacao(this::limparCarrinho);
+        } catch (RuntimeException e) {
+            // O pedido já foi feito: um erro aqui levaria o cliente a comprar de novo
+            log.error("[CARRINHO] Pedido ID={} feito, mas o carrinho não foi limpo: {}",
+                    pedidoFinalizado.getId(), e.getClass().getSimpleName());
+        }
+
+        return pedidoFinalizado;
+    }
+
+    /** O carrinho é LAZY: precisa da transação. */
+    private Pedido montarPedido(Endereco enderecoEntrega, Long freteServiceId, TipoPagamentoEnum tipoPagamento,
+                                String codigoCupom) {
 
         IdentidadeConta usuario = this.usuarioAtual.identidade();
         Cliente cliente = clienteService.findById(usuario.id());
@@ -188,13 +214,6 @@ public class CarrinhoServiceImpl implements CarrinhoService {
         Pedido pedido = new Pedido(cliente, enderecoEntrega, produtosAdicionados, freteServiceId, tipoPagamento);
         // Cupom opcional: o PedidoService confere e aplica (código em branco = sem cupom)
         pedido.setCodigoCupom(codigoCupom);
-        Pedido pedidoFinalizado = this.pedidoService.fazerPedido(pedido);
-
-        log.info("[CARRINHO] Compra finalizada com sucesso - pedido ID={} criado para cliente ID={}",
-                pedidoFinalizado.getId(), cliente.getId());
-
-        limparCarrinho();
-
-        return pedidoFinalizado;
+        return pedido;
     }
 }

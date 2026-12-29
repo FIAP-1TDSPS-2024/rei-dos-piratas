@@ -184,10 +184,10 @@
                         <span data-imagem-vazia th:hidden="${produto.urlImagem != null}" class="text-xs text-gray-400 text-center px-2">Sem imagem</span>
                     </div>
                     <div class="flex-1 space-y-2">
-                        <input type="file" id="arquivoImagem" accept="image/png,image/jpeg,image/webp" data-imagem-arquivo
+                        <input type="file" id="arquivoImagem" accept="image/png,image/jpeg,image/webp" data-imagem-arquivo aria-describedby="ajudaImagem"
                                class="block w-full text-sm text-gray-700 file:mr-3 file:py-2 file:px-4 file:rounded-md file:border-0 file:bg-yellow-400 file:font-semibold hover:file:bg-yellow-500">
                         <input type="hidden" name="enderecoImagem" th:value="*{enderecoImagem}" data-imagem-chave>
-                        <p class="text-xs text-gray-500">PNG, JPEG ou WEBP, até 5 MB. A imagem é enviada ao escolher o arquivo.</p>
+                        <p id="ajudaImagem" class="text-xs text-gray-500">PNG, JPEG ou WEBP, até 5 MB e no mínimo 500 x 500 pixels. A imagem é enviada ao escolher o arquivo.</p>
                         <p data-imagem-mensagem hidden aria-live="polite" class="text-sm"></p>
                     </div>
                 </div>
@@ -206,11 +206,21 @@
                     </div>
                 </div>
                 <div>
+                    <th:block th:if="*{id == null}">
                     <label for="estoque" class="block text-sm font-medium text-gray-700 mb-1">Estoque <span class="text-red-500">*</span></label>
                     <input type="number" id="estoque" name="estoque" min="0" required
                            th:field="*{estoque}"
                            class="w-full px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:border-transparent transition"
                            placeholder="0">
+                    </th:block>
+                    <!-- Na edição o estoque não é gravado por aqui: este formulário aberto há minutos desfaria vendas -->
+                    <th:block th:unless="*{id == null}">
+                        <p class="block text-sm font-medium text-gray-700 mb-1">Estoque</p>
+                        <input type="hidden" name="estoque" th:value="*{estoque}">
+                        <p class="py-2"><span class="font-bold" th:text="*{estoque}">0</span> ·
+                            <a th:href="@{/web/produtos/estoque/editar(busca=*{#strings.length(nome) > 100 ? #strings.substring(nome, 0, 100) : nome})}"
+                               class="text-blue-700 underline">Mudar o estoque</a></p>
+                    </th:block>
                 </div>
             </div>
 

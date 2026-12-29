@@ -20,7 +20,8 @@ public interface DevolucaoService {
     Devolucao aprovarDevolucao(Long id);
     String organizarDevolucoesParaEnvio(List<Long> devolucoes);
     Devolucao recusarDevolucao(Long id);
-    Devolucao concluirDevolucao(Long id);
+    /** @param devolverAoEstoque decisão do funcionário depois de conferir os itens: danificado não volta à venda */
+    Devolucao concluirDevolucao(Long id, boolean devolverAoEstoque);
     Optional<Devolucao> findByPedidoFrete(UUID pedidoFrete);
     void rastreioDevolucaoWebhook(Devolucao devolucao, EventoRastreio evento);
 }

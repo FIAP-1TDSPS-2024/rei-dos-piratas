@@ -48,8 +48,10 @@ class ClienteServiceImplTest {
         when(passwordEncoder.encode(anyString())).thenReturn("encodedPassword");
 
         this.gatewayPagamento = mock(br.com.fiap.rei_dos_piratas.domain.gateway.GatewayPagamento.class);
-        this.clienteService = new ClienteServiceImpl(clienteRepository, passwordEncoder, perfilRepository, validator, mock(ContaRepository.class), new br.com.fiap.rei_dos_piratas.infrastructure.security.SpringUsuarioAtual(), gatewayPagamento);
+        this.clienteService = new ClienteServiceImpl(clienteRepository, passwordEncoder, perfilRepository, validator, mock(ContaRepository.class), new br.com.fiap.rei_dos_piratas.infrastructure.security.SpringUsuarioAtual(), gatewayPagamento, executor);
     }
+
+    private final PedidoServiceImplTest.ExecutorTransacionalFalso executor = new PedidoServiceImplTest.ExecutorTransacionalFalso();
 
     private br.com.fiap.rei_dos_piratas.domain.gateway.GatewayPagamento gatewayPagamento;
 
@@ -91,6 +93,45 @@ class ClienteServiceImplTest {
         // Assert
         assertThat(resultado.getIdCobranca()).isEqualTo("cus_novo");
         verify(clienteRepository).update(any(Cliente.class));
+    }
+
+    @Test
+    void obterOuCriarClienteCobranca_CadastraForaDeTransacaoEGravaSoOIdNoClienteRelido() {
+        // Arrange: o cliente mudou o celular enquanto o fornecedor respondia
+        Cliente relido = clienteParaCobranca(null);
+        relido.setCelular("11900000000");
+        when(clienteRepository.findById(1L)).thenReturn(relido);
+        List<String> passos = new ArrayList<>();
+        when(gatewayPagamento.registrarCliente(any(), any())).thenAnswer(inv -> {
+            passos.add("cadastra " + executor.dentroDeTransacao);
+            return "cus_novo";
+        });
+        when(clienteRepository.update(any(Cliente.class))).thenAnswer(inv -> {
+            passos.add("grava " + executor.dentroDeTransacao);
+            return inv.getArgument(0);
+        });
+        mockSecurityContext(1L);
+
+        // Act
+        Cliente resultado = clienteService.obterOuCriarClienteCobranca(clienteParaCobranca(null), enderecoParaCobranca());
+
+        // Assert
+        assertThat(passos).containsExactly("cadastra false", "grava true");
+        assertThat(resultado.getIdCobranca()).isEqualTo("cus_novo");
+        assertThat(resultado.getCelular()).isEqualTo("11900000000");
+    }
+
+    @Test
+    void obterOuCriarClienteCobranca_CadastroSimultaneoMantemOIdJaGravado() {
+        mockSecurityContext(1L);
+        when(clienteRepository.findById(1L)).thenReturn(clienteParaCobranca("cus_primeiro"));
+        when(clienteRepository.update(any(Cliente.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(gatewayPagamento.registrarCliente(any(), any())).thenReturn("cus_segundo");
+
+        Cliente resultado = clienteService.obterOuCriarClienteCobranca(clienteParaCobranca(null), enderecoParaCobranca());
+
+        assertThat(resultado.getIdCobranca()).isEqualTo("cus_primeiro");
+        verify(clienteRepository, never()).update(any());
     }
 
     @AfterEach

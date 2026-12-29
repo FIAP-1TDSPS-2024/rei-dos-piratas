@@ -43,9 +43,8 @@ class PermissoesIntegrationTest {
         org.mockito.Mockito.when(gatewayArquivo.gerarUrlPreAssinadaUpload(org.mockito.ArgumentMatchers.anyString(),
                         org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(new java.net.URL("https://bucket-teste.s3.amazonaws.com/upload?X-Amz-Signature=teste"));
-        org.mockito.Mockito.when(gatewayArquivo.gerarUrlPreAssinadaVisualizacao(org.mockito.ArgumentMatchers.anyString(),
-                        org.mockito.ArgumentMatchers.any()))
-                .thenReturn(new java.net.URL("https://bucket-teste.s3.amazonaws.com/imagem?X-Amz-Signature=teste"));
+        org.mockito.Mockito.when(gatewayArquivo.dimensoesDaImagem(org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(java.util.Optional.of(new br.com.fiap.rei_dos_piratas.domain.entity.DimensoesImagem(500, 500)));
         // Mantem a conta e o perfil reais da migracao; troca apenas a senha na transacao do teste.
         em.createNativeQuery("UPDATE FUNCIONARIOS SET senha = :senha WHERE id = 1")
                 .setParameter("senha", encoder.encode("SenhaSegura123")).executeUpdate();
@@ -455,6 +454,21 @@ class PermissoesIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"nome\":\"Isekai Teste\"}")).andExpect(status().isCreated());
         mvc.perform(get("/web/produtos/generos/editar").cookie(new Cookie("jwt_token", clienteToken))).andExpect(status().isForbidden());
         mvc.perform(get("/web/produtos/generos/editar").cookie(new Cookie("jwt_token", token))).andExpect(status().isOk());
+        // Estoque: a tela e a API são de quem cadastra produto; anônimo não entra
+        String telaEstoque = "/web/produtos/estoque/editar";
+        mvc.perform(get(telaEstoque).accept(MediaType.TEXT_HTML)).andExpect(redirectedUrl("/web/login"));
+        mvc.perform(get(telaEstoque).cookie(new Cookie("jwt_token", clienteToken))).andExpect(status().isForbidden());
+        mvc.perform(get(telaEstoque).param("produto", "1").cookie(new Cookie("jwt_token", clienteToken))).andExpect(status().isForbidden());
+        mvc.perform(get(telaEstoque).cookie(new Cookie("jwt_token", token))).andExpect(status().isOk())
+                .andExpect(view().name("produtos-estoque"));
+        mvc.perform(post(telaEstoque).param("produtoId", "1").param("ajuste", "1").cookie(new Cookie("jwt_token", token)))
+                .andExpect(status().isForbidden()); // sem CSRF
+        String mudanca = "{\"produto_id\":999999,\"ajuste\":1}";
+        mvc.perform(put("/produtos/estoque").contentType(MediaType.APPLICATION_JSON).content(mudanca)).andExpect(status().isUnauthorized());
+        mvc.perform(put("/produtos/estoque").header("Authorization", "Bearer " + clienteToken)
+                .contentType(MediaType.APPLICATION_JSON).content(mudanca)).andExpect(status().isForbidden());
+        mvc.perform(put("/produtos/estoque").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content(mudanca)).andExpect(status().isBadRequest());
         mvc.perform(post("/web/produtos/generos/editar").param("nome", "Sem Csrf").cookie(new Cookie("jwt_token", token)))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/produtos/desativados").header("Authorization", "Bearer " + clienteToken))
@@ -574,9 +588,16 @@ class PermissoesIntegrationTest {
     }
 
     @Test
-    void visualizacaoPublicaDeImagemSoAssinaImagensDeProduto() throws Exception {
+    void visualizacaoPublicaDeImagemSoAceitaImagensDeProduto() throws Exception {
         mvc.perform(get("/produtos/imagem/visualizar").param("key", "financeiro/relatorio.pdf"))
                 .andExpect(status().isBadRequest());
+
+        // Sem IMAGENS_URL_BASE: endereço do próprio bucket, na região configurada
+        String chave = "produtos/3f2b9c1e-8d4a-4b6f-9e2a-1c5d7e9f0a1b/imagem.jpg";
+        mvc.perform(get("/produtos/imagem/visualizar").param("key", chave))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.matchesPattern(
+                        ".*https://bucket-teste[.]s3[.][a-z0-9-]+[.]amazonaws[.]com/" + chave + "\".*")));
     }
 
     @Test

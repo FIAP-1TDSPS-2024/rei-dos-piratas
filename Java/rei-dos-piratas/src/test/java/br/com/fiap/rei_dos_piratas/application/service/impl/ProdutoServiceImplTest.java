@@ -21,6 +21,8 @@ import br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.ResourceNotFoundException;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.ValidacaoException;
 import br.com.fiap.rei_dos_piratas.domain.gateway.GatewayArquivo;
+import br.com.fiap.rei_dos_piratas.domain.entity.DimensoesImagem;
+import br.com.fiap.rei_dos_piratas.domain.entity.EnderecoPublicoImagens;
 import br.com.fiap.rei_dos_piratas.domain.repository.GeneroRepository;
 import br.com.fiap.rei_dos_piratas.domain.repository.InformacaoFiscalRepository;
 import br.com.fiap.rei_dos_piratas.domain.repository.ProdutoRepository;
@@ -33,6 +35,7 @@ import org.mockito.ArgumentCaptor;
 import java.math.BigDecimal;
 import java.net.URL;
 import java.time.Duration;
+import java.util.Optional;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -66,6 +69,7 @@ class ProdutoServiceImplTest {
         }
         // Imagem já enviada ao S3, salvo quando o teste diz o contrário
         when(gatewayArquivo.existe(anyString())).thenReturn(true);
+        when(gatewayArquivo.dimensoesDaImagem(anyString())).thenReturn(Optional.of(new DimensoesImagem(500, 500)));
         this.serieRepository = mock(SerieRepository.class);
         when(serieRepository.listAll()).thenReturn(List.of(NARUTO));
         this.generoRepository = mock(GeneroRepository.class);
@@ -73,7 +77,8 @@ class ProdutoServiceImplTest {
                 .map(categoria -> new Genero((long) categoria.ordinal() + 1, categoria.name(), categoria.name())).toList());
         this.informacaoFiscalRepository = mock(InformacaoFiscalRepository.class);
         when(informacaoFiscalRepository.findById(1L)).thenReturn(perfilShopee());
-        this.produtoService = new ProdutoServiceImpl(produtoRepository, validator, gatewayArquivo, informacaoFiscalRepository, generoRepository, serieRepository);
+        this.produtoService = new ProdutoServiceImpl(produtoRepository, validator, gatewayArquivo, informacaoFiscalRepository, generoRepository, serieRepository,
+                new EnderecoPublicoImagens("https://imagens.exemplo.com"));
     }
 
     private Funcionario criarFuncionario() {
@@ -166,14 +171,8 @@ class ProdutoServiceImplTest {
     }
 
     @Test
-    void gerarUrlPreAssinadaVisualizacao_DeveAssinarKeyInformada() throws Exception {
-        URL urlAssinada = new URL("https://exemplo.com/capa.jpg?assinatura=temporaria");
-        when(gatewayArquivo.gerarUrlPreAssinadaVisualizacao(CHAVE_IMAGEM, Duration.ofHours(2)))
-                .thenReturn(urlAssinada);
-
-        String resultado = produtoService.gerarUrlPreAssinadaVisualizacao(CHAVE_IMAGEM);
-
-        assertThat(resultado).isEqualTo(urlAssinada.toString());
+    void urlPublicaDaImagem_JuntaOEnderecoBaseEAChave() {
+        assertThat(produtoService.urlPublicaDaImagem(CHAVE_IMAGEM)).isEqualTo("https://imagens.exemplo.com/" + CHAVE_IMAGEM);
     }
 
     @Test
@@ -339,21 +338,15 @@ class ProdutoServiceImplTest {
     }
 
     @Test
-    void update_DeveAtualizarApenasEstoque() {
-        // Arrange
-        Produto produtoOriginal = criarProduto(1L, "Produto Original", "Jonas Oliveira", "ACAO", 10, BigDecimal.valueOf(100));
-        Produto produtoComEstoqueAtualizado = criarProduto(1L, "Produto Original", "Jonas Oliveira", "ACAO", 50, BigDecimal.valueOf(100));
+    void update_DevolveOEstoqueGravadoENaoOInformado() {
+        Produto informado = criarProduto(1L, "Produto Original", "Jonas Oliveira", "ACAO", 50, BigDecimal.valueOf(100));
+        Produto gravado = criarProduto(1L, "Produto Original", "Jonas Oliveira", "ACAO", 10, BigDecimal.valueOf(100));
+        when(produtoRepository.update(informado)).thenReturn(gravado);
 
-        when(produtoRepository.update(produtoComEstoqueAtualizado)).thenReturn(produtoComEstoqueAtualizado);
+        assertThat(produtoService.update(informado).getEstoque()).isEqualTo(10);
 
-        // Act
-        Produto resultado = produtoService.update(produtoComEstoqueAtualizado);
-
-        // Assert
-        verify(produtoRepository, times(1)).update(produtoComEstoqueAtualizado);
-        assertThat(resultado.getEstoque()).isEqualTo(50);
-        assertThat(resultado.getNome()).isEqualTo("Produto Original");
-        assertThat(resultado.getPreco()).isEqualTo(BigDecimal.valueOf(100));
+        verify(produtoRepository, never()).ajustarEstoque(any(), anyInt());
+        verify(produtoRepository, never()).definirEstoque(any(), anyInt(), anyInt());
     }
 
     @Test
@@ -535,27 +528,24 @@ class ProdutoServiceImplTest {
     }
 
     @Test
-    void gerarUrlPreAssinadaVisualizacao_RecusaKeyForaDasImagensDeProduto() {
-        assertThatThrownBy(() -> produtoService.gerarUrlPreAssinadaVisualizacao("financeiro/relatorio.pdf"))
+    void urlPublicaDaImagem_RecusaKeyForaDasImagensDeProduto() {
+        assertThatThrownBy(() -> produtoService.urlPublicaDaImagem("financeiro/relatorio.pdf"))
                 .isInstanceOf(RegraDeNegocioException.class);
-        assertThatThrownBy(() -> produtoService.gerarUrlPreAssinadaVisualizacao(null))
+        assertThatThrownBy(() -> produtoService.urlPublicaDaImagem(null))
                 .isInstanceOf(RegraDeNegocioException.class);
-        verify(gatewayArquivo, never()).gerarUrlPreAssinadaVisualizacao(any(), any());
     }
 
     @Test
-    void urlDaImagem_AssinaAChaveDoProduto() throws Exception {
-        when(gatewayArquivo.gerarUrlPreAssinadaVisualizacao(CHAVE_IMAGEM, Duration.ofHours(2)))
-                .thenReturn(new URL("https://exemplo.com/img?assinatura=2"));
-
-        assertThat(produtoService.urlDaImagem(CHAVE_IMAGEM)).isEqualTo("https://exemplo.com/img?assinatura=2");
+    void urlDaImagem_EhAUrlPublicaDaChaveSemChamarOS3() {
+        assertThat(produtoService.urlDaImagem(CHAVE_IMAGEM)).isEqualTo("https://imagens.exemplo.com/" + CHAVE_IMAGEM);
+        verifyNoInteractions(gatewayArquivo);
     }
 
     @Test
     void urlDaImagem_DevolveAUrlAntigaComoEstaSemChamarOS3() {
         assertThat(produtoService.urlDaImagem("https://cf.shopee.com.br/file/abc.jpg"))
                 .isEqualTo("https://cf.shopee.com.br/file/abc.jpg");
-        verify(gatewayArquivo, never()).gerarUrlPreAssinadaVisualizacao(any(), any());
+        verifyNoInteractions(gatewayArquivo);
     }
 
     @Test
@@ -566,11 +556,35 @@ class ProdutoServiceImplTest {
     }
 
     @Test
-    void urlDaImagem_FalhaDoS3NaoDerrubaALeituraDoProduto() {
-        when(gatewayArquivo.gerarUrlPreAssinadaVisualizacao(any(), any()))
-                .thenThrow(new ArmazenamentoArquivoException("indisponível"));
+    void semEnderecoDasImagensALeituraDoProdutoContinuaEAConsultaDaUrlAvisa() {
+        ProdutoServiceImpl semEndereco = new ProdutoServiceImpl(produtoRepository, null, gatewayArquivo,
+                informacaoFiscalRepository, generoRepository, serieRepository, new EnderecoPublicoImagens(""));
 
-        assertThat(produtoService.urlDaImagem(CHAVE_IMAGEM)).isNull();
+        assertThat(semEndereco.urlDaImagem(CHAVE_IMAGEM)).isNull();
+        assertThatThrownBy(() -> semEndereco.urlPublicaDaImagem(CHAVE_IMAGEM))
+                .isInstanceOf(ArmazenamentoArquivoException.class);
+    }
+
+    @Test
+    void create_RecusaImagemMenorQueOTamanhoMinimo() {
+        when(gatewayArquivo.dimensoesDaImagem(CHAVE_IMAGEM)).thenReturn(Optional.of(new DimensoesImagem(300, 450)));
+        Produto novo = criarProduto(null, "Produto Com Imagem Pequena", "Autor", "ACAO", 1, BigDecimal.TEN);
+
+        assertThatThrownBy(() -> produtoService.create(novo))
+                .isInstanceOf(RegraDeNegocioException.class)
+                .hasMessageContaining("300 x 450");
+        verify(produtoRepository, never()).create(any());
+    }
+
+    @Test
+    void create_RecusaArquivoQueNaoEhImagem() {
+        when(gatewayArquivo.dimensoesDaImagem(CHAVE_IMAGEM)).thenReturn(Optional.empty());
+        Produto novo = criarProduto(null, "Produto Com Arquivo Invalido", "Autor", "ACAO", 1, BigDecimal.TEN);
+
+        assertThatThrownBy(() -> produtoService.create(novo))
+                .isInstanceOf(RegraDeNegocioException.class)
+                .hasMessageContaining("PNG, JPEG ou WEBP");
+        verify(produtoRepository, never()).create(any());
     }
 
     @Test
@@ -604,6 +618,7 @@ class ProdutoServiceImplTest {
 
         assertThat(produtoService.update(editado).getNome()).isEqualTo("Legado Editado");
         verify(gatewayArquivo, never()).existe(any());
+        verify(gatewayArquivo, never()).dimensoesDaImagem(any());
     }
 
     @Test

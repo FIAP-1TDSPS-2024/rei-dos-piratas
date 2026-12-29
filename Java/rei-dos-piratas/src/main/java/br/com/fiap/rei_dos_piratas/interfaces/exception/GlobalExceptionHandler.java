@@ -1,5 +1,6 @@
 package br.com.fiap.rei_dos_piratas.interfaces.exception;
 
+import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.ConflitoEstoqueOutDto;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.*;
 import lombok.Getter;
 import org.springframework.http.HttpStatus;
@@ -79,6 +80,12 @@ public class GlobalExceptionHandler {
                 .forEach( error -> errors.put(error.getField(), error.getDefaultMessage()));
 
         return ResponseEntity.badRequest().body(errors);
+    }
+
+    @ExceptionHandler(EstoqueDesatualizadoException.class)
+    public ResponseEntity<ConflitoEstoqueOutDto> handleEstoqueDesatualizado(EstoqueDesatualizadoException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new ConflitoEstoqueOutDto(e.getMessage(), e.getEstoqueAtual()));
     }
 
     @ExceptionHandler(EstoqueInsuficienteException.class)

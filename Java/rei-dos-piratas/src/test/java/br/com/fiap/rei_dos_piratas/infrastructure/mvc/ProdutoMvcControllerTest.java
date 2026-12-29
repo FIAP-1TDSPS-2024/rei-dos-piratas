@@ -93,6 +93,18 @@ class ProdutoMvcControllerTest {
         assertThat(pagina).contains("src=\"" + URL_ASSINADA.replace("&", "&amp;") + "\"");
     }
 
+    @Test
+    void estoqueEDigitadoSoNoCadastroENaEdicaoLevaATelaDeEstoque() throws Exception {
+        when(controller.findById(7L)).thenReturn(produtoComImagem());
+
+        String novo = mvc.perform(get("/web/produtos/novo")).andReturn().getResponse().getContentAsString();
+        String edicao = mvc.perform(get("/web/produtos/7/editar")).andReturn().getResponse().getContentAsString();
+
+        assertThat(novo).containsPattern("<input type=\"number\"[^>]*name=\"estoque\"");
+        assertThat(edicao).doesNotContainPattern("<input type=\"number\"[^>]*name=\"estoque\"")
+                .contains("href=\"/web/produtos/estoque/editar?busca=One%20Piece%20Volume%20100\"");
+    }
+
     // ---- Exibição ----
 
     @Test

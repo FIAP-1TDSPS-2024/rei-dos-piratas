@@ -48,6 +48,8 @@ class PedidoServiceImplTest {
     private PedidoService pedidoService;
     private PedidoRepository pedidoRepository;
     private ProdutoRepository produtoRepository;
+    /** Estoque "gravado" de cada produto criado no teste: o repositório falso soma nele, como o UPDATE do banco. */
+    private final java.util.Map<Long, Integer> estoqueGravado = new java.util.HashMap<>();
     private EnderecoService enderecoService;
     private br.com.fiap.rei_dos_piratas.application.service.ClienteService clienteService;
     private FreteService freteService;
@@ -88,6 +90,15 @@ class PedidoServiceImplTest {
 
         this.pedidoRepository = mock(PedidoRepository.class);
         this.produtoRepository = mock(ProdutoRepository.class);
+        when(produtoRepository.ajustarEstoque(anyLong(), anyInt())).thenAnswer(inv -> {
+            int novo = estoqueGravado.get(inv.<Long>getArgument(0)) + inv.<Integer>getArgument(1);
+            if (novo < 0) {
+                return false;
+            }
+            estoqueGravado.put(inv.getArgument(0), novo);
+            return true;
+        });
+        when(produtoRepository.estoqueAtual(anyLong())).thenAnswer(inv -> estoqueGravado.get(inv.<Long>getArgument(0)));
         this.freteService = mock(FreteService.class);
         this.gatewayFrete = mock(GatewayFrete.class);
         this.dadosEmpresaRepository = mock(DadosEmpresaRepository.class);
@@ -109,7 +120,8 @@ class PedidoServiceImplTest {
 
     private PedidoService servicoComBoletoVencendoEm(int diasVencimento) {
         RegraParcelamento regraParcelamento = new RegraParcelamento(new BigDecimal("100.00"), 3);
-        return new PedidoServiceImpl(pedidoRepository, produtoRepository, enderecoService, dadosEmpresaRepository, freteService, gatewayFrete, clienteService, gatewayPagamento, usuarioAtual,
+        return new PedidoServiceImpl(pedidoRepository, new EstoqueServiceImpl(produtoRepository,
+                mock(br.com.fiap.rei_dos_piratas.domain.repository.MovimentacaoEstoqueRepository.class), usuarioAtual, null, java.time.Clock.systemUTC()), enderecoService, dadosEmpresaRepository, freteService, gatewayFrete, clienteService, gatewayPagamento, usuarioAtual,
                 cartaoService, regraParcelamento, new RegraBoleto(diasVencimento), executor, estornoPagamentoService,
                 emissaoNotaFiscalService, notaFiscalService, emailService, cupomPedidoService, URL_LOJA);
     }
@@ -211,7 +223,9 @@ class PedidoServiceImplTest {
         return List.of(frete);
     }
 
-    private Produto criarProduto(Long id, String nome, String autor, String categoria, int estoque, BigDecimal preco) {        return new Produto(
+    private Produto criarProduto(Long id, String nome, String autor, String categoria, int estoque, BigDecimal preco) {
+        estoqueGravado.put(id, estoque);
+        return new Produto(
                 id,
                 nome,
                 "Descrição do produto " + nome,
@@ -360,6 +374,7 @@ class PedidoServiceImplTest {
         pedidoCriado.setPagamento(Pagamento.pendente(TipoPagamentoEnum.PIX));
 
         when(pedidoRepository.create(any(Pedido.class))).thenReturn(pedidoCriado);
+        when(pedidoRepository.findById(1L)).thenReturn(pedidoCriado);
         when(pedidoRepository.update(any(Pedido.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(freteService.calcularFreteProdutos(anyString(), any())).thenReturn(criarListaFretes(1L));
 
@@ -370,7 +385,7 @@ class PedidoServiceImplTest {
         assertThat(pedido.getValorTotal()).isEqualByComparingTo("221.19");
         produto.setPreco(new BigDecimal("150.00"));
         assertThat(itens.getFirst().getPrecoUnitario()).isEqualByComparingTo("100.00");
-        verify(produtoRepository, times(1)).update(produto);
+        verify(produtoRepository, times(1)).ajustarEstoque(any(), anyInt());
         verify(pedidoRepository, times(1)).create(pedido);
         assertThat(resultado).isNotNull();
         assertThat(resultado.getId()).isEqualTo(1L);
@@ -398,7 +413,7 @@ class PedidoServiceImplTest {
                 .hasMessageContaining("Estoque insuficiente")
                 .hasMessageContaining("Produto Teste");
 
-        verify(produtoRepository, never()).update(any(Produto.class));
+        verify(produtoRepository, never()).ajustarEstoque(any(), anyInt());
         verify(pedidoRepository, never()).create(any(Pedido.class));
     }
 
@@ -422,6 +437,7 @@ class PedidoServiceImplTest {
         pedidoCriado.setPagamento(Pagamento.pendente(TipoPagamentoEnum.PIX));
 
         when(pedidoRepository.create(any(Pedido.class))).thenReturn(pedidoCriado);
+        when(pedidoRepository.findById(2L)).thenReturn(pedidoCriado);
         when(pedidoRepository.update(any(Pedido.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(freteService.calcularFreteProdutos(anyString(), any())).thenReturn(criarListaFretes(1L));
 
@@ -429,7 +445,7 @@ class PedidoServiceImplTest {
         Pedido resultado = pedidoService.fazerPedido(pedido);
 
         // Assert
-        verify(produtoRepository, times(2)).update(any(Produto.class));
+        verify(produtoRepository, times(2)).ajustarEstoque(any(), anyInt());
         verify(pedidoRepository, times(1)).create(pedido);
         assertThat(produto1.getEstoque()).isEqualTo(8);
         assertThat(produto2.getEstoque()).isEqualTo(9);
@@ -450,6 +466,7 @@ class PedidoServiceImplTest {
             salvo.setId(10L);
             return salvo;
         });
+        when(pedidoRepository.findById(10L)).thenReturn(pedido);
         when(pedidoRepository.update(any(Pedido.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(freteService.calcularFreteProdutos(anyString(), any())).thenReturn(criarListaFretes(1L));
 
@@ -539,7 +556,7 @@ class PedidoServiceImplTest {
         List<ItemProdutoPedido> itens = new ArrayList<>();
         itens.add(new ItemProdutoPedido(produto, 2));
 
-        Pedido pedido = new Pedido(null, LocalDate.now(), null, null, null, BigDecimal.valueOf(200), BigDecimal.valueOf(0),
+        Pedido pedido = new Pedido(1L, LocalDate.now(), null, null, null, BigDecimal.valueOf(200), BigDecimal.valueOf(0),
                 StatusEnum.AGUARDANDO_PAGAMENTO, cliente, itens, criarEndereco(cliente), 1L, null, null, null, null, null, null);
 
         when(pedidoRepository.findById(1L)).thenReturn(pedido);
@@ -550,7 +567,7 @@ class PedidoServiceImplTest {
 
         // Assert
         verify(pedidoRepository, times(1)).findById(1L);
-        verify(produtoRepository, times(1)).update(produto);
+        verify(produtoRepository, times(1)).ajustarEstoque(any(), anyInt());
         verify(pedidoRepository, times(1)).update(pedido);
         assertThat(resultado.getStatus()).isEqualTo(StatusEnum.CANCELADO);
         assertThat(produto.getEstoque()).isEqualTo(10); // 8 + 2
@@ -567,7 +584,7 @@ class PedidoServiceImplTest {
         itens.add(new ItemProdutoPedido(produto1, 2));
         itens.add(new ItemProdutoPedido(produto2, 1));
 
-        Pedido pedido = new Pedido(null, LocalDate.now(), null, null, null, BigDecimal.valueOf(200), BigDecimal.valueOf(0),
+        Pedido pedido = new Pedido(1L, LocalDate.now(), null, null, null, BigDecimal.valueOf(200), BigDecimal.valueOf(0),
                 StatusEnum.AGUARDANDO_PAGAMENTO, cliente, itens, criarEndereco(cliente), 1L, null, null, null, null, null, null);
 
         when(pedidoRepository.findById(1L)).thenReturn(pedido);
@@ -578,7 +595,7 @@ class PedidoServiceImplTest {
 
         // Assert
         verify(pedidoRepository, times(1)).findById(1L);
-        verify(produtoRepository, times(2)).update(any(Produto.class));
+        verify(produtoRepository, times(2)).ajustarEstoque(any(), anyInt());
         verify(pedidoRepository, times(1)).update(pedido);
         assertThat(resultado.getStatus()).isEqualTo(StatusEnum.CANCELADO);
         assertThat(produto1.getEstoque()).isEqualTo(10);
@@ -605,7 +622,7 @@ class PedidoServiceImplTest {
                 .hasMessageContaining("O pedido já está cancelado");
 
         verify(pedidoRepository, times(1)).findById(1L);
-        verify(produtoRepository, never()).update(any(Produto.class));
+        verify(produtoRepository, never()).ajustarEstoque(any(), anyInt());
         verify(pedidoRepository, never()).update(any(Pedido.class));
     }
 
@@ -629,7 +646,7 @@ class PedidoServiceImplTest {
                 .hasMessageContaining("O pedido já foi entregue");
 
         verify(pedidoRepository, times(1)).findById(1L);
-        verify(produtoRepository, never()).update(any(Produto.class));
+        verify(produtoRepository, never()).ajustarEstoque(any(), anyInt());
         verify(pedidoRepository, never()).update(any(Pedido.class));
     }
 
@@ -1000,7 +1017,7 @@ class PedidoServiceImplTest {
         // Assert
         assertThat(pedido.getStatus()).isEqualTo(StatusEnum.CANCELADO);
         assertThat(produto.getEstoque()).isEqualTo(10);
-        verify(produtoRepository, never()).update(any());
+        verify(produtoRepository, never()).ajustarEstoque(any(), anyInt());
     }
 
     @Test
@@ -1299,7 +1316,7 @@ class PedidoServiceImplTest {
         pedidoService.processarEventoCobranca(1L, eventoCobranca(TipoEventoPagamento.VENCIDA, 1L));
 
         // Assert
-        verify(produtoRepository, never()).update(any());
+        verify(produtoRepository, never()).ajustarEstoque(any(), anyInt());
         verify(pedidoRepository, never()).update(any());
     }
 
@@ -1315,7 +1332,7 @@ class PedidoServiceImplTest {
 
         // Assert
         assertThat(pedido.getStatus()).isEqualTo(StatusEnum.PREPARANDO_ENVIO);
-        verify(produtoRepository, never()).update(any());
+        verify(produtoRepository, never()).ajustarEstoque(any(), anyInt());
         verify(pedidoRepository, never()).update(any());
     }
 
@@ -1573,9 +1590,207 @@ class PedidoServiceImplTest {
         assertThat(registrouDentroDeTransacao).isNotEmpty().containsOnly(true);
     }
 
+    // ---- PIX e boleto: mesma sequência do cartão (T1 -> cobra sem transação -> T2) ----
+
+    /** Pedido como relido do banco depois da T1: outra instância, mesmo id. */
+    private Pedido relidoDoBanco(TipoPagamentoEnum tipo, StatusEnum status, StatusPagamentoEnum statusPagamento) {
+        Pedido relido = pedidoRelidoDoBanco(status, statusPagamento);
+        relido.getPagamento().setTipo(tipo);
+        return relido;
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = TipoPagamentoEnum.class, names = {"BOLETO", "PIX"})
+    void fazerPedido_PixEBoletoGravamEmTransacaoEFalamComOAsaasForaDela(TipoPagamentoEnum tipo) {
+        Pedido pedido = novoPedido(produtoComEstoque(10), tipo);
+        prepararCriacaoDoPedido(pedido);
+        List<String> passos = new ArrayList<>();
+        when(clienteService.obterOuCriarClienteCobranca(any(), any())).thenAnswer(inv -> {
+            passos.add("cliente " + executor.dentroDeTransacao);
+            return inv.getArgument(0);
+        });
+        when(pedidoRepository.create(any(Pedido.class))).thenAnswer(inv -> {
+            passos.add("grava " + executor.dentroDeTransacao);
+            Pedido salvo = inv.getArgument(0);
+            salvo.setId(10L);
+            return salvo;
+        });
+        when(gatewayPagamento.criarCobranca(any())).thenAnswer(inv -> {
+            passos.add("cobra " + executor.dentroDeTransacao);
+            return cobrancaCriada("pay_000001", new BigDecimal("219.20"));
+        });
+        when(pedidoRepository.update(any(Pedido.class))).thenAnswer(inv -> {
+            passos.add("registra " + executor.dentroDeTransacao);
+            return inv.getArgument(0);
+        });
+
+        pedidoService.fazerPedido(pedido);
+
+        assertThat(passos).containsExactly("cliente false", "grava true", "cobra false", "registra true");
+    }
+
     @Test
-    void fazerPedido_PixPeloMetodoDoCartaoDeveExecutarEmTransacao() {
-        // Arrange: o método do cartão não é transacional; o PIX não pode perder a transação por autochamada
+    void fazerPedido_CartaoCadastraOClienteNoAsaasForaDeTransacao() {
+        Pedido pedido = novoPedido(produtoComEstoque(10), TipoPagamentoEnum.CREDIT_CARD);
+        prepararCriacaoDoPedido(pedido);
+        prepararCartaoTokenizado();
+        List<Boolean> cadastrouEmTransacao = new ArrayList<>();
+        when(clienteService.obterOuCriarClienteCobranca(any(), any())).thenAnswer(inv -> {
+            cadastrouEmTransacao.add(executor.dentroDeTransacao);
+            return inv.getArgument(0);
+        });
+
+        pedidoService.fazerPedido(pedido, new PagamentoCartao(null, cartaoNovo, 1, "200.1.2.3"));
+
+        assertThat(cadastrouEmTransacao).containsExactly(false);
+    }
+
+    @Test
+    void fazerPedido_FalhaNoCadastroDoClienteNoAsaasNaoGravaNemReserva() {
+        Produto produto = produtoComEstoque(10);
+        Pedido pedido = novoPedido(produto, TipoPagamentoEnum.PIX);
+        prepararCriacaoDoPedido(pedido);
+        when(clienteService.obterOuCriarClienteCobranca(any(), any())).thenThrow(new ApiExternaException("Erro no Asaas"));
+
+        assertThatThrownBy(() -> pedidoService.fazerPedido(pedido)).isInstanceOf(ApiExternaException.class);
+
+        verify(pedidoRepository, never()).create(any());
+        verify(gatewayPagamento, never()).criarCobranca(any());
+        assertThat(produto.getEstoque()).isEqualTo(10);
+    }
+
+    @Test
+    void fazerPedido_BoletoRegistraACobrancaNoPedidoRelidoDoBanco() {
+        Pedido pedido = novoPedido(produtoComEstoque(10), TipoPagamentoEnum.BOLETO);
+        prepararCriacaoDoPedido(pedido);
+        Pedido relido = relidoDoBanco(TipoPagamentoEnum.BOLETO, StatusEnum.AGUARDANDO_PAGAMENTO, StatusPagamentoEnum.PENDENTE);
+        when(gatewayPagamento.criarCobranca(any())).thenReturn(cobrancaDeBoleto("pay_boleto", "https://asaas/pay_boleto"));
+
+        Pedido resultado = pedidoService.fazerPedido(pedido);
+
+        assertThat(resultado).isSameAs(relido);
+        assertThat(relido.getPagamento().getIdCobranca()).isEqualTo("pay_boleto");
+        assertThat(relido.getPagamento().getUrlBoleto()).isEqualTo("https://asaas/pay_boleto");
+        assertThat(relido.getPagamento().getDataVencimento()).isEqualTo(LocalDate.now(FUSO_LOJA).plusDays(3));
+        assertThat(relido.getPagamento().getValorLiquido()).isEqualByComparingTo("218.20");
+        assertThat(relido.getPagamento().getStatus()).isEqualTo(StatusPagamentoEnum.PENDENTE);
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = StatusPagamentoEnum.class, names = {"CONFIRMADO", "RECEBIDO"})
+    void fazerPedido_PixPagoAntesDoRegistroNaoERebaixado(StatusPagamentoEnum statusDoEvento) {
+        Pedido pedido = novoPedido(produtoComEstoque(10), TipoPagamentoEnum.PIX);
+        prepararCriacaoDoPedido(pedido);
+        Pedido relido = relidoDoBanco(TipoPagamentoEnum.PIX, StatusEnum.PREPARANDO_ENVIO, statusDoEvento);
+        relido.getPagamento().setIdCobranca("pay_do_evento");
+
+        Pedido resultado = pedidoService.fazerPedido(pedido);
+
+        assertThat(resultado.getStatus()).isEqualTo(StatusEnum.PREPARANDO_ENVIO);
+        assertThat(resultado.getPagamento().getStatus()).isEqualTo(statusDoEvento);
+        assertThat(resultado.getPagamento().getIdCobranca()).isEqualTo("pay_do_evento");
+        assertThat(resultado.getPagamento().getValorLiquido()).isEqualByComparingTo("219.20");
+        verify(gatewayPagamento, never()).cancelarCobranca(any());
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = TipoPagamentoEnum.class, names = {"BOLETO", "PIX"})
+    void fazerPedido_ErroDoAsaasCancelaDevolveAsReservasEPropaga(TipoPagamentoEnum tipo) {
+        Produto produto = produtoComEstoque(10);
+        Pedido pedido = novoPedido(produto, tipo);
+        prepararCriacaoDoPedido(pedido);
+        when(gatewayPagamento.criarCobranca(any())).thenThrow(new ApiExternaException("Erro no Asaas"));
+
+        assertThatThrownBy(() -> pedidoService.fazerPedido(pedido)).isInstanceOf(ApiExternaException.class);
+
+        Pedido gravado = ultimoPedidoGravado();
+        assertThat(gravado.getStatus()).isEqualTo(StatusEnum.CANCELADO);
+        assertThat(gravado.getPagamento().getStatus()).isEqualTo(StatusPagamentoEnum.CANCELADO);
+        assertThat(produto.getEstoque()).isEqualTo(10);
+        verify(cupomPedidoService, times(1)).liberarUso(10L);
+        verify(gatewayPagamento, times(1)).criarCobranca(any());
+    }
+
+    @Test
+    void fazerPedido_PixRecusadoCancelaDevolveAsReservasEPropaga() {
+        Produto produto = produtoComEstoque(10);
+        Pedido pedido = novoPedido(produto, TipoPagamentoEnum.PIX);
+        prepararCriacaoDoPedido(pedido);
+        when(gatewayPagamento.criarCobranca(any())).thenThrow(new PagamentoRecusadoException("recusado"));
+
+        assertThatThrownBy(() -> pedidoService.fazerPedido(pedido)).isInstanceOf(PagamentoRecusadoException.class);
+
+        assertThat(ultimoPedidoGravado().getStatus()).isEqualTo(StatusEnum.CANCELADO);
+        assertThat(produto.getEstoque()).isEqualTo(10);
+        verify(cupomPedidoService, times(1)).liberarUso(10L);
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = TipoPagamentoEnum.class, names = {"BOLETO", "PIX"})
+    void fazerPedido_AsaasSemRespostaMantemPendenteSemRepetirACobranca(TipoPagamentoEnum tipo) {
+        Produto produto = produtoComEstoque(10);
+        Pedido pedido = novoPedido(produto, tipo);
+        prepararCriacaoDoPedido(pedido);
+        when(gatewayPagamento.criarCobranca(any())).thenThrow(
+                new br.com.fiap.rei_dos_piratas.domain.exceptions.CobrancaSemRespostaException("sem resposta"));
+
+        Pedido resultado = pedidoService.fazerPedido(pedido);
+
+        assertThat(resultado.getStatus()).isEqualTo(StatusEnum.AGUARDANDO_PAGAMENTO);
+        assertThat(resultado.getPagamento().getStatus()).isEqualTo(StatusPagamentoEnum.PENDENTE);
+        assertThat(resultado.getPagamento().getIdCobranca()).isNull();
+        // O boleto pode existir no Asaas com este vencimento
+        assertThat(resultado.getPagamento().getDataVencimento())
+                .isEqualTo(tipo == TipoPagamentoEnum.BOLETO ? LocalDate.now(FUSO_LOJA).plusDays(3) : null);
+        assertThat(produto.getEstoque()).isEqualTo(8);
+        verify(cupomPedidoService, never()).liberarUso(any());
+        verify(gatewayPagamento, times(1)).criarCobranca(any());
+    }
+
+    @Test
+    void fazerPedido_CanceladoPeloClienteDuranteACobrancaCancelaACobrancaNoAsaasForaDeTransacao() {
+        Pedido pedido = novoPedido(produtoComEstoque(10), TipoPagamentoEnum.PIX);
+        prepararCriacaoDoPedido(pedido);
+        Pedido relido = relidoDoBanco(TipoPagamentoEnum.PIX, StatusEnum.CANCELADO, StatusPagamentoEnum.CANCELADO);
+        List<Boolean> cancelouEmTransacao = new ArrayList<>();
+        doAnswer(inv -> {
+            cancelouEmTransacao.add(executor.dentroDeTransacao);
+            return null;
+        }).when(gatewayPagamento).cancelarCobranca("pay_000001");
+
+        Pedido resultado = pedidoService.fazerPedido(pedido);
+
+        assertThat(cancelouEmTransacao).containsExactly(false);
+        assertThat(resultado).isSameAs(relido);
+        assertThat(relido.getStatus()).isEqualTo(StatusEnum.CANCELADO);
+        assertThat(relido.getPagamento().getStatus()).isEqualTo(StatusPagamentoEnum.CANCELADO);
+        assertThat(relido.getPagamento().getIdCobranca()).isEqualTo("pay_000001");
+    }
+
+    @Test
+    void fazerPedido_FalhaAoCancelarACobrancaDoPedidoCanceladoNaoSobe() {
+        Pedido pedido = novoPedido(produtoComEstoque(10), TipoPagamentoEnum.PIX);
+        prepararCriacaoDoPedido(pedido);
+        relidoDoBanco(TipoPagamentoEnum.PIX, StatusEnum.CANCELADO, StatusPagamentoEnum.CANCELADO);
+        doThrow(new ApiExternaException("erro")).when(gatewayPagamento).cancelarCobranca(any());
+
+        assertThat(pedidoService.fazerPedido(pedido).getStatus()).isEqualTo(StatusEnum.CANCELADO);
+        verify(gatewayPagamento).cancelarCobranca("pay_000001");
+    }
+
+    @Test
+    void fazerPedido_CartaoPeloMetodoSemCartaoERecusadoAntesDeGravar() {
+        Pedido pedido = novoPedido(produtoComEstoque(10), TipoPagamentoEnum.CREDIT_CARD);
+        prepararCriacaoDoPedido(pedido);
+
+        assertThatThrownBy(() -> pedidoService.fazerPedido(pedido)).isInstanceOf(RegraDeNegocioException.class);
+
+        verify(pedidoRepository, never()).create(any());
+    }
+
+    @Test
+    void fazerPedido_PixPeloMetodoDoCartaoTambemCobraForaDeTransacao() {
+        // Arrange
         Pedido pedido = novoPedido(produtoComEstoque(10), TipoPagamentoEnum.PIX);
         prepararCriacaoDoPedido(pedido);
         List<Boolean> cobrouDentroDeTransacao = new ArrayList<>();
@@ -1588,7 +1803,7 @@ class PedidoServiceImplTest {
         pedidoService.fazerPedido(pedido, null);
 
         // Assert
-        assertThat(cobrouDentroDeTransacao).containsExactly(true);
+        assertThat(cobrouDentroDeTransacao).containsExactly(false);
     }
 
     // ---- Cobrança sem resposta: o evento completa o id da cobrança ----
@@ -2030,7 +2245,7 @@ class PedidoServiceImplTest {
         assertThatThrownBy(() -> pedidoService.fazerPedido(pedido))
                 .isInstanceOf(RegraDeNegocioException.class)
                 .hasMessageContaining("Produto Fora de Linha");
-        verify(produtoRepository, never()).update(any(Produto.class));
+        verify(produtoRepository, never()).ajustarEstoque(any(), anyInt());
         verify(pedidoRepository, never()).create(any(Pedido.class));
         assertThat(ativo.getEstoque()).isEqualTo(10);
     }
@@ -2756,7 +2971,7 @@ class PedidoServiceImplTest {
     private Pedido pedidoDeCartaoSemCobranca(int estoqueProduto) {
         Pedido pedido = pedidoDeCartaoAguardandoPagamento(1L, estoqueProduto, 2);
         pedido.getPagamento().setIdCobranca(null);
-        when(pedidoRepository.findCartaoSemCobrancaCriadosAntes(LIMITE_EXPIRACAO)).thenReturn(List.of(1L));
+        when(pedidoRepository.findSemCobrancaCriadosAntes(LIMITE_EXPIRACAO)).thenReturn(List.of(1L));
         when(pedidoRepository.findById(1L)).thenReturn(pedido);
         when(pedidoRepository.update(any(Pedido.class))).thenAnswer(invocation -> invocation.getArgument(0));
         return pedido;
@@ -2768,7 +2983,7 @@ class PedidoServiceImplTest {
         Produto produto = pedido.getProdutosAdicionados().getFirst().getProduto();
         when(gatewayPagamento.buscarCobrancaDoPedido(1L)).thenReturn(Optional.empty());
 
-        int cancelados = pedidoService.expirarPedidosDeCartaoSemCobranca(LIMITE_EXPIRACAO);
+        int cancelados = pedidoService.expirarPedidosSemCobranca(LIMITE_EXPIRACAO);
 
         assertThat(cancelados).isEqualTo(1);
         Pedido gravado = ultimoPedidoGravado();
@@ -2786,7 +3001,7 @@ class PedidoServiceImplTest {
             return Optional.empty();
         });
 
-        pedidoService.expirarPedidosDeCartaoSemCobranca(LIMITE_EXPIRACAO);
+        pedidoService.expirarPedidosSemCobranca(LIMITE_EXPIRACAO);
 
         verify(gatewayPagamento).buscarCobrancaDoPedido(1L);
     }
@@ -2800,13 +3015,26 @@ class PedidoServiceImplTest {
             return null;
         }).when(emailService).enviar(any());
 
-        pedidoService.expirarPedidosDeCartaoSemCobranca(LIMITE_EXPIRACAO);
+        pedidoService.expirarPedidosSemCobranca(LIMITE_EXPIRACAO);
 
         SolicitacaoEmail email = emailEnviado();
         assertThat(email.destinatario()).isSameAs(pedido.getCliente());
         assertThat(email.tipo()).isEqualTo(TipoEmailEnum.CANCELAMENTO_PEDIDO);
         assertThat(email.variaveis()).containsEntry("motivo",
                 "Não conseguimos confirmar o pagamento com a operadora do cartão.");
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = TipoPagamentoEnum.class, names = {"BOLETO", "PIX"})
+    void expirarPedidos_PixEBoletoSemCobrancaCancelamSemFalarDeCartaoNoEmail(TipoPagamentoEnum tipo) {
+        Pedido pedido = pedidoDeCartaoSemCobranca(8);
+        pedido.getPagamento().setTipo(tipo);
+        when(gatewayPagamento.buscarCobrancaDoPedido(1L)).thenReturn(Optional.empty());
+
+        assertThat(pedidoService.expirarPedidosSemCobranca(LIMITE_EXPIRACAO)).isEqualTo(1);
+
+        assertThat(ultimoPedidoGravado().getStatus()).isEqualTo(StatusEnum.CANCELADO);
+        assertThat(emailEnviado().variaveis()).containsEntry("motivo", "Não conseguimos gerar a cobrança do pedido.");
     }
 
     @Test
@@ -2816,7 +3044,7 @@ class PedidoServiceImplTest {
         doThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.EnvioEmailException("smtp fora"))
                 .when(emailService).enviar(any());
 
-        int cancelados = pedidoService.expirarPedidosDeCartaoSemCobranca(LIMITE_EXPIRACAO);
+        int cancelados = pedidoService.expirarPedidosSemCobranca(LIMITE_EXPIRACAO);
 
         assertThat(cancelados).isEqualTo(1);
         assertThat(ultimoPedidoGravado().getStatus()).isEqualTo(StatusEnum.CANCELADO);
@@ -2828,7 +3056,7 @@ class PedidoServiceImplTest {
         Produto produto = pedido.getProdutosAdicionados().getFirst().getProduto();
         when(gatewayPagamento.buscarCobrancaDoPedido(1L)).thenReturn(Optional.of("pay_achada"));
 
-        int cancelados = pedidoService.expirarPedidosDeCartaoSemCobranca(LIMITE_EXPIRACAO);
+        int cancelados = pedidoService.expirarPedidosSemCobranca(LIMITE_EXPIRACAO);
 
         assertThat(cancelados).isZero();
         Pedido gravado = ultimoPedidoGravado();
@@ -2845,7 +3073,7 @@ class PedidoServiceImplTest {
         when(gatewayPagamento.buscarCobrancaDoPedido(1L))
                 .thenThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.CobrancaSemRespostaException("sem resposta"));
 
-        int cancelados = pedidoService.expirarPedidosDeCartaoSemCobranca(LIMITE_EXPIRACAO);
+        int cancelados = pedidoService.expirarPedidosSemCobranca(LIMITE_EXPIRACAO);
 
         assertThat(cancelados).isZero();
         verify(pedidoRepository, never()).update(any());
@@ -2856,7 +3084,7 @@ class PedidoServiceImplTest {
         pedidoDeCartaoSemCobranca(8);
         when(gatewayPagamento.buscarCobrancaDoPedido(1L)).thenThrow(new ApiExternaException("erro 500"));
 
-        int cancelados = pedidoService.expirarPedidosDeCartaoSemCobranca(LIMITE_EXPIRACAO);
+        int cancelados = pedidoService.expirarPedidosSemCobranca(LIMITE_EXPIRACAO);
 
         assertThat(cancelados).isZero();
         verify(pedidoRepository, never()).update(any());
@@ -2867,12 +3095,12 @@ class PedidoServiceImplTest {
         Pedido segundo = pedidoDeCartaoAguardandoPagamento(2L, 8, 2);
         segundo.getPagamento().setIdCobranca(null);
         pedidoDeCartaoSemCobranca(8);
-        when(pedidoRepository.findCartaoSemCobrancaCriadosAntes(LIMITE_EXPIRACAO)).thenReturn(List.of(1L, 2L));
+        when(pedidoRepository.findSemCobrancaCriadosAntes(LIMITE_EXPIRACAO)).thenReturn(List.of(1L, 2L));
         when(pedidoRepository.findById(2L)).thenReturn(segundo);
         when(gatewayPagamento.buscarCobrancaDoPedido(1L)).thenThrow(new br.com.fiap.rei_dos_piratas.domain.exceptions.CobrancaSemRespostaException("sem resposta"));
         when(gatewayPagamento.buscarCobrancaDoPedido(2L)).thenReturn(Optional.empty());
 
-        int cancelados = pedidoService.expirarPedidosDeCartaoSemCobranca(LIMITE_EXPIRACAO);
+        int cancelados = pedidoService.expirarPedidosSemCobranca(LIMITE_EXPIRACAO);
 
         assertThat(cancelados).isEqualTo(1);
         assertThat(segundo.getStatus()).isEqualTo(StatusEnum.CANCELADO);
@@ -2888,7 +3116,7 @@ class PedidoServiceImplTest {
             return Optional.empty();
         });
 
-        int cancelados = pedidoService.expirarPedidosDeCartaoSemCobranca(LIMITE_EXPIRACAO);
+        int cancelados = pedidoService.expirarPedidosSemCobranca(LIMITE_EXPIRACAO);
 
         assertThat(cancelados).isZero();
         assertThat(pedido.getStatus()).isEqualTo(StatusEnum.PREPARANDO_ENVIO);
@@ -2904,7 +3132,7 @@ class PedidoServiceImplTest {
             return Optional.of("pay_achada");
         });
 
-        pedidoService.expirarPedidosDeCartaoSemCobranca(LIMITE_EXPIRACAO);
+        pedidoService.expirarPedidosSemCobranca(LIMITE_EXPIRACAO);
 
         assertThat(pedido.getPagamento().getIdCobranca()).isEqualTo("pay_evento");
         verify(pedidoRepository, never()).update(any());
@@ -2912,9 +3140,9 @@ class PedidoServiceImplTest {
 
     @Test
     void expirarPedidosDeCartao_SemPedidosPresosNaoConsultaOFornecedor() {
-        when(pedidoRepository.findCartaoSemCobrancaCriadosAntes(LIMITE_EXPIRACAO)).thenReturn(List.of());
+        when(pedidoRepository.findSemCobrancaCriadosAntes(LIMITE_EXPIRACAO)).thenReturn(List.of());
 
-        assertThat(pedidoService.expirarPedidosDeCartaoSemCobranca(LIMITE_EXPIRACAO)).isZero();
+        assertThat(pedidoService.expirarPedidosSemCobranca(LIMITE_EXPIRACAO)).isZero();
 
         verify(gatewayPagamento, never()).buscarCobrancaDoPedido(any());
     }

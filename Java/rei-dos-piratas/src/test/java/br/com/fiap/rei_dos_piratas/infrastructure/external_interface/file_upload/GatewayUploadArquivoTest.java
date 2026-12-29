@@ -1,16 +1,32 @@
 package br.com.fiap.rei_dos_piratas.infrastructure.external_interface.file_upload;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import br.com.fiap.rei_dos_piratas.domain.entity.DimensoesImagem;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.ArmazenamentoArquivoException;
 import io.awspring.cloud.s3.S3Exception;
+import io.awspring.cloud.s3.S3Resource;
 import io.awspring.cloud.s3.S3Template;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.core.exception.SdkClientException;
 
+import javax.imageio.ImageIO;
+import javax.net.ssl.SSLHandshakeException;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.URL;
+import java.security.cert.CertificateException;
 import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -35,11 +51,22 @@ class GatewayUploadArquivoTest {
     }
 
     @Test
-    void urlDeVisualizacaoUsaOBucketConfigurado() throws Exception {
-        URL assinada = new URL("https://bucket-produtos.s3.amazonaws.com/" + KEY + "?X-Amz-Signature=def");
-        when(s3.createSignedGetURL("bucket-produtos", KEY, CINCO_MIN)).thenReturn(assinada);
+    void dimensoesSaoLidasDoObjetoNoBucketEOConteudoEhFechado() throws Exception {
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(640, 900, BufferedImage.TYPE_INT_RGB), "png", png);
+        AtomicBoolean fechado = new AtomicBoolean();
+        InputStream conteudo = new ByteArrayInputStream(png.toByteArray()) {
+            @Override
+            public void close() {
+                fechado.set(true);
+            }
+        };
+        S3Resource objeto = mock(S3Resource.class);
+        when(objeto.getInputStream()).thenReturn(conteudo);
+        when(s3.download("bucket-produtos", KEY)).thenReturn(objeto);
 
-        assertThat(gateway.gerarUrlPreAssinadaVisualizacao(KEY, CINCO_MIN)).isEqualTo(assinada);
+        assertThat(gateway.dimensoesDaImagem(KEY)).contains(new DimensoesImagem(640, 900));
+        assertThat(fechado).isTrue();
     }
 
     @Test
@@ -53,11 +80,14 @@ class GatewayUploadArquivoTest {
     }
 
     @Test
-    void falhaDoSdkAoAssinarVisualizacaoViraExcecaoDeDominio() {
-        when(s3.createSignedGetURL(any(), any(), any())).thenThrow(new S3Exception("erro", new RuntimeException()));
+    void falhaAoBaixarAImagemViraExcecaoDeDominio() throws Exception {
+        when(s3.download(any(), any())).thenThrow(new S3Exception("erro", new RuntimeException()));
+        assertThatThrownBy(() -> gateway.dimensoesDaImagem(KEY)).isInstanceOf(ArmazenamentoArquivoException.class);
 
-        assertThatThrownBy(() -> gateway.gerarUrlPreAssinadaVisualizacao(KEY, CINCO_MIN))
-                .isInstanceOf(ArmazenamentoArquivoException.class);
+        S3Resource objeto = mock(S3Resource.class);
+        when(objeto.getInputStream()).thenThrow(new IOException("conexão perdida"));
+        doReturn(objeto).when(s3).download(any(), any());
+        assertThatThrownBy(() -> gateway.dimensoesDaImagem(KEY)).isInstanceOf(ArmazenamentoArquivoException.class);
     }
 
     @Test
@@ -83,7 +113,7 @@ class GatewayUploadArquivoTest {
         assertThatThrownBy(() -> semBucket.gerarUrlPreAssinadaUpload(KEY, "image/png", CINCO_MIN))
                 .isInstanceOf(ArmazenamentoArquivoException.class)
                 .hasMessageContaining("não configurado");
-        assertThatThrownBy(() -> semBucket.gerarUrlPreAssinadaVisualizacao(KEY, CINCO_MIN))
+        assertThatThrownBy(() -> semBucket.dimensoesDaImagem(KEY))
                 .isInstanceOf(ArmazenamentoArquivoException.class);
         assertThatThrownBy(() -> semBucket.existe(KEY)).isInstanceOf(ArmazenamentoArquivoException.class);
         verifyNoInteractions(s3);
@@ -119,5 +149,40 @@ class GatewayUploadArquivoTest {
         assertThatThrownBy(() -> notas.existe("notas-fiscais/2026/nota.xml"))
                 .isInstanceOf(ArmazenamentoArquivoException.class)
                 .hasMessageContaining("notas fiscais");
+    }
+
+    @Test
+    void logDaFalhaTrazOTipoDaCausaOriginalSemMensagemNemChave() {
+        SSLHandshakeException tls = new SSLHandshakeException("falha em https://bucket/" + KEY + "?X-Amz-Signature=abc");
+        tls.initCause(new CertificateException("certificado de " + KEY));
+        when(s3.objectExists(any(), any())).thenThrow(SdkClientException.create("url " + KEY, tls));
+
+        String mensagem = logDaFalhaAoConsultar();
+
+        assertThat(mensagem).contains("SdkClientException", "CertificateException")
+                .doesNotContain(KEY).doesNotContain("Signature").doesNotContain("https://");
+    }
+
+    @Test
+    void logDaFalhaSemCausaTrazSoAExcecaoDoSdk() {
+        when(s3.objectExists(any(), any())).thenThrow(SdkClientException.create("timeout"));
+
+        assertThat(logDaFalhaAoConsultar()).endsWith(": SdkClientException");
+    }
+
+    private String logDaFalhaAoConsultar() {
+        Logger logger = (Logger) LoggerFactory.getLogger(GatewayUploadArquivo.class);
+        ListAppender<ILoggingEvent> registros = new ListAppender<>();
+        registros.start();
+        logger.addAppender(registros);
+        try {
+            assertThatThrownBy(() -> gateway.existe(KEY)).isInstanceOf(ArmazenamentoArquivoException.class);
+        } finally {
+            logger.detachAppender(registros);
+        }
+        List<ILoggingEvent> eventos = registros.list;
+        assertThat(eventos).hasSize(1);
+        assertThat(eventos.get(0).getThrowableProxy()).isNull();
+        return eventos.get(0).getFormattedMessage();
     }
 }

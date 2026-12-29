@@ -55,14 +55,14 @@ As variáveis de ambiente podem ficar num arquivo `.env`. O `compose.yaml` já o
 | Login com Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | Credenciais OAuth do Google Cloud Console. Redirect padrão: `{baseUrl}/login/oauth2/code/google`; em produção, informe a URL pública HTTPS cadastrada. Veja [Login com Google](#login-com-google) |
 | Asaas | `COBRANCA_URL`, `COBRANCA_API_KEY` | Sandbox: `https://api-sandbox.asaas.com` |
 | S3 (notas fiscais) | `S3_BUCKET_NAME_NOTAS_FISCAIS` | Bucket privado do XML autorizado das NF-e (guarda legal). Sem ele, a consulta da nota responde `502` ao tentar guardar o XML |
-| S3 | `S3_BUCKET_NAME_PRODUTOS`, `AWS_REGION` | Bucket das imagens de produto. Sem ele o upload responde `502` ("não configurado"). Credenciais pela cadeia padrão da AWS (IAM role em produção) |
+| S3 | `S3_BUCKET_NAME_PRODUTOS`, `AWS_REGION`, `IMAGENS_URL_BASE` | Bucket das imagens de produto. `IMAGENS_URL_BASE` é o endereço público delas (ex.: `https://xxxx.cloudfront.net`); vazio, usa `https://<bucket>.s3.<região>.amazonaws.com`. A leitura de `produtos/*` precisa ser pública (ver [Imagem do produto](#imagem-do-produto-s3)). Sem ele o upload responde `502` ("não configurado"). Credenciais pela cadeia padrão da AWS (IAM role em produção) |
 | ViaCEP | `CEP_URL` | Padrão: `https://viacep.com.br`. Consulta de CEP no cadastro de endereço |
 | Melhor Envio | `ME_URL`, `ME_CLIENT_ID`, `ME_SECRET`, `ME_REDIRECT_URI`, `ME_SERVICE_DEVOLUCAO` | `ME_SERVICE_DEVOLUCAO` é o id do serviço de entrega usado no frete reverso |
 | SysVelox (NF-e) | `SYSVELOX_URL`, `SYSVELOX_API_KEY`, `SYSVELOX_COMPANY_ID` | Padrão da URL: `https://api.sysvelox.com`. A chave (`sk_test_`/`sk_live_`) define o ambiente. A nota de venda é emitida depois da confirmação do pagamento |
 | Indicadores da NF-e | `NFE_MODALIDADE_FRETE`, `NFE_INDICADOR_PRESENCA` | Padrões provisórios `0` (frete contratado pela loja) e `2` (venda pela internet), até a confirmação do contador |
 | Parcelamento | `PAGAMENTO_PARCELAMENTO_VALOR_MINIMO`, `PAGAMENTO_PARCELAMENTO_MAX_PARCELAS` | Padrões: `100.00` (abaixo disso, só à vista) e `3` parcelas |
 | Boleto | `PAGAMENTO_BOLETO_DIAS_VENCIMENTO` | Padrão: `3` dias corridos |
-| Expiração de pendências | `EXPIRACAO_ENABLED`, `EXPIRACAO_INTERVALO`, `PEDIDO_CARTAO_MINUTOS_SEM_RESPOSTA`, `CADASTRO_PENDENTE_DIAS_EXPIRACAO` | Rotina a cada `PT10M` (padrão). Pedido de cartão sem cobrança há mais de `30` minutos (o Asaas não respondeu na criação): se a cobrança existe no Asaas, o pedido segue aguardando o evento; se não existe, é cancelado, o estoque e o cupom voltam e o cliente recebe o e-mail de cancelamento. Cadastro com e-mail não confirmado há mais de `7` dias é apagado, liberando e-mail, CPF e usuário |
+| Expiração de pendências | `EXPIRACAO_ENABLED`, `EXPIRACAO_INTERVALO`, `PEDIDO_CARTAO_MINUTOS_SEM_RESPOSTA`, `CADASTRO_PENDENTE_DIAS_EXPIRACAO` | Rotina a cada `PT10M` (padrão). Pedido (cartão, PIX ou boleto) sem cobrança há mais de `30` minutos (o Asaas não respondeu na criação): se a cobrança existe no Asaas, o pedido segue aguardando o evento; se não existe, é cancelado, o estoque e o cupom voltam e o cliente recebe o e-mail de cancelamento. Cadastro com e-mail não confirmado há mais de `7` dias é apagado, liberando e-mail, CPF e usuário |
 | E-mail (SMTP) | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USERNAME`, `EMAIL_PASSWORD`, `EMAIL_REMETENTE`, `EMAIL_NOME_REMETENTE`, `APP_URL_LOJA` | Envio dos e-mails transacionais (modelos HTML em `templates/email/`). Padrões: `smtp.gmail.com`, porta `587` com STARTTLS, remetente igual ao usuário, nome `Rei dos Piratas`, loja em `http://localhost:8080`. Sem usuário e senha a aplicação sobe, mas o envio responde `502`. No Gmail, use uma senha de app. Enviados hoje: confirmação de e-mail do cadastro e confirmação do pedido (quando o pagamento é confirmado, com itens, valores e o link `APP_URL_LOJA/web/conta/pedidos/{id}`) e nota fiscal (quando a NF-e de venda é autorizada, com o DANFE em PDF anexado; sem o DANFE, o e-mail sai sem anexo), pedido enviado (postado, com o código e o link de rastreio), pedido entregue, pedido cancelado pelo cliente ou funcionário (com o valor estornado, se havia pagamento) ou automaticamente (boleto/PIX vencido ou cartão recusado, com o motivo), devolução solicitada (com os itens), devolução concluída (com o valor estornado) e link para criar uma senha nova (60 minutos); falha no envio não desfaz o cadastro, o pagamento, a nota, o rastreio, o cancelamento, a devolução nem o pedido do link |
 | SQS | `SQS_ENABLED`, `SQS_QUEUE_NAME_COBRANCA`, `SQS_QUEUE_NAME_NFE`, `SQS_QUEUE_NAME_RASTREIO`, `AWS_REGION` | Filas dos eventos do Asaas, dos eventos de NF-e da SysVelox e dos eventos de rastreio do Melhor Envio. Os listeners só existem com `SQS_ENABLED=true`. Região padrão: `sa-east-1`. Credenciais pela cadeia padrão da AWS (IAM role em produção). Ajuste fino: `SQS_MAX_CONCURRENT_MESSAGES`, `SQS_MAX_MESSAGES_PER_POLL`, `SQS_POLL_TIMEOUT`, `SQS_VISIBILITY_TIMEOUT` |
 | Eventos | `EVENTOS_EXTERNOS_LEASE_SEGUNDOS` | Padrão: `300`. Lease que impede processar o mesmo evento em paralelo |
@@ -152,13 +152,27 @@ Os erros seguem o `GlobalExceptionHandler`:
 | GET | `/produtos/autores?busca=od` | público | Até 10 autores de produtos ativos com esse trecho no nome (2 letras ou mais), para completar a digitação |
 | GET | `/produtos/sugestoes?busca=nar` | público | Até 8 sugestões (`tipo`, `id` e `nome`) com todas as palavras no **nome** (2 letras ou mais), para o autocomplete da barra de pesquisa. Primeiro as séries com produto ativo (`tipo` = `SERIE`, `id` da série), depois os produtos ativos (`PRODUTO`) que não são volumes dessas séries. Em cada grupo, os que começam pelo texto vêm antes, e o "Volume 2" antes do "Volume 10" |
 | GET | `/produtos/{id}` | público | Busca um produto |
-| GET | `/produtos/imagem/visualizar?key={key}` | público | URL pré-assinada (2 h) para ver uma imagem de produto. Só aceita chaves `produtos/<uuid>/imagem.<png\|jpg\|webp>`: outra key responde `400` |
+| GET | `/produtos/imagem/visualizar?key={key}` | público | URL pública de uma imagem de produto (a mesma de `url_imagem`). Só aceita chaves `produtos/<uuid>/imagem.<png\|jpg\|webp>`: outra key responde `400` |
 | POST | `/produtos/imagem/upload` | `PRODUTO_WRITE` | Corpo `{"content_type": "image/png"}` (PNG, JPEG ou WEBP). Devolve `key` e `url` (PUT, 5 min, presa ao `Content-Type`) para enviar a imagem direto ao S3. Formato não suportado: `400`; S3 indisponível ou bucket não configurado: `502` |
 | POST | `/produtos` | `PRODUTO_WRITE` | Cria um produto. `informacao_fiscal_id` (perfil fiscal) é obrigatório |
-| PUT | `/produtos` | `PRODUTO_WRITE` | Atualiza um produto, com o mesmo corpo do `POST` mais o `id` (também exige `informacao_fiscal_id`). Quem cadastrou e o `ativo` não mudam por aqui |
+| PUT | `/produtos` | `PRODUTO_WRITE` | Atualiza um produto, com o mesmo corpo do `POST` mais o `id` (também exige `informacao_fiscal_id`). Quem cadastrou, o `ativo` e o **`estoque`** não mudam por aqui: o `estoque` enviado é ignorado (use `PUT /produtos/estoque`) |
+| PUT | `/produtos/estoque` | `PRODUTO_WRITE` | Muda o estoque de um produto. Ver [Estoque](#estoque) |
 | GET | `/produtos/desativados` | `PRODUTO_WRITE` | Pesquisa os produtos desativados com `busca`, `autor`, `genero`, `ordenarPor` e `direcao` (paginado; `204` se não houver) |
 | PUT | `/produtos/{id}/reativar` | `PRODUTO_WRITE` | Devolve o produto à loja (`204`; repetir não é erro; id inexistente: `404`) |
 | DELETE | `/produtos/{id}` | `PRODUTO_WRITE` | **Desativa** o produto (não apaga): sai da listagem e das vendas novas, mas continua nos pedidos, carrinhos e devoluções. Repetir não é erro; id inexistente: `404` |
+
+### Estoque
+
+`PUT /produtos/estoque` aceita **um** dos dois formatos:
+
+| Corpo | Efeito |
+|---|---|
+| `{"produto_id": 7, "ajuste": -2}` | Soma ou subtrai do estoque atual. Se fosse ficar negativo: `400`, nada é gravado |
+| `{"produto_id": 7, "estoque": 13, "estoque_esperado": 10}` | Grava `13` só se o estoque ainda for `10`. Se já for outro: `409` com `message` e `estoque_atual`, nada é gravado |
+
+Resposta: `produto_id`, `estoque_anterior`, `estoque`, `funcionario` e `atualizado_em`. Sem resposta do servidor, não repita um `ajuste` (somaria duas vezes): consulte o produto antes. Toda mudança (manual, venda, cancelamento e devolução) fica em `MOVIMENTACOES_ESTOQUE`.
+
+> **Antes do deploy:** a migration `V70` proíbe estoque negativo e falha se houver algum gravado. Confira com `SELECT id, nome, estoque FROM PRODUTOS WHERE estoque < 0`.
 
 ### Pesquisa de produtos
 
@@ -206,11 +220,12 @@ Os erros seguem o `GlobalExceptionHandler`:
 
 ### Imagem do produto (S3)
 
-- O produto guarda só a **chave** do objeto em `endereco_imagem` (`produtos/<uuid>/imagem.<ext>`), nunca a URL. A leitura (`GET /produtos`, `GET /produtos/{id}`) devolve também `url_imagem`, uma URL pré-assinada válida por 2 horas, para exibir a imagem.
+- O produto guarda só a **chave** do objeto em `endereco_imagem` (`produtos/<uuid>/imagem.<ext>`), nunca a URL. A leitura (`GET /produtos`, `GET /produtos/{id}`) devolve também `url_imagem`, a URL pública e fixa da imagem (`IMAGENS_URL_BASE` + chave).
 - Fluxo de envio: `POST /produtos/imagem/upload` → `PUT` do arquivo na `url` com o mesmo `Content-Type` → `POST`/`PUT /produtos` com a `key` em `endereco_imagem`.
-- Ao criar o produto, ou ao trocar a imagem, a chave precisa ter o formato acima e o arquivo precisa já estar no bucket. Se não estiver: `400` ("ainda não foi enviada").
+- Ao criar o produto, ou ao trocar a imagem, a chave precisa ter o formato acima e o arquivo precisa já estar no bucket. Se não estiver: `400` ("ainda não foi enviada"). O arquivo também precisa ser PNG, JPEG ou WEBP de verdade e ter no mínimo **500 x 500 pixels** (exigência do Google Merchant a partir de 31/01/2027); senão, `400`. Produto já cadastrado com imagem menor continua editável: a regra vale só para imagem nova.
 - Produtos antigos com URL completa continuam exibidos como estão (legado); a chave só é exigida quando a imagem é trocada.
-- Se o S3 falhar na leitura, `url_imagem` vem nulo e a vitrine continua funcionando.
+- A leitura do produto não consulta o S3. `url_imagem` só vem nulo se não houver imagem ou se o endereço das imagens não estiver configurado.
+- **Acesso no S3:** só a leitura de `produtos/*` é pública; o envio continua exigindo URL pré-assinada. De preferência, CloudFront com o bucket privado. Com o bucket público, libere só `s3:GetObject` em `produtos/*`, sem `s3:ListBucket`. Nunca aplique isso ao bucket das notas fiscais.
 - O bucket precisa de **CORS** liberando `PUT` da origem do site com o header `Content-Type`, senão o navegador bloqueia o envio.
 
 ### Informações fiscais — `/informacoes-fiscais` (`PRODUTO_WRITE`)
@@ -327,7 +342,7 @@ O campo `nota_fiscal` da resposta traz a chave de acesso da NF-e de venda, só d
 | PUT | `/devolucoes/{id}/aprovar` | `PEDIDO_WRITE` | Aprova e cria o envio reverso (status `PREPARANDO_RETORNO`) |
 | PUT | `/devolucoes/{id}/recusar` | `PEDIDO_WRITE` | Recusa a devolução |
 | PUT | `/devolucoes/organizar-devolucoes` | `PEDIDO_WRITE` | Paga o frete de retorno das devoluções em `PREPARANDO_RETORNO` (corpo: lista de ids) e as leva para `AGUARDANDO_POSTAGEM_RETORNO` |
-| PUT | `/devolucoes/{id}/concluir` | `PEDIDO_WRITE` | Conclui a devolução recebida (`RETORNADO`) e estorna o cliente |
+| PUT | `/devolucoes/{id}/concluir` | `PEDIDO_WRITE` | Conclui a devolução recebida (`RETORNADO`) e estorna o cliente. Com `?devolver_ao_estoque=true`, os itens voltam ao estoque (padrão: não voltam) |
 
 No `organizar-devolucoes`, só os ids no status elegível são processados. Se o Melhor Envio devolver erro, os status não avançam: a resposta é `400` para erro do fornecedor e `502` para falha de comunicação.
 
@@ -362,7 +377,7 @@ Os eventos de cobrança do **Asaas** não chegam por HTTP: eles entram pela fila
 ### Cartão de crédito
 
 - O Asaas exige o IP do comprador (`remoteIp`) na tokenização e na cobrança. A API usa o primeiro IP do `X-Forwarded-For`; sem esse header, usa o IP da conexão. O proxy precisa repassar o header.
-- O pedido é gravado antes da cobrança, e o resultado é registrado depois, em outra transação. Assim nunca existe cobrança sem pedido.
+- O pedido é gravado antes da cobrança, e o resultado é registrado depois, em outra transação (cartão, PIX e boleto, também pelo `PUT /carrinho/finalizar`). Assim nunca existe cobrança sem pedido, e uma compra não espera o Asaas responder à outra. Se o Asaas responder com erro, o pedido fica `CANCELADO` e o estoque e o cupom voltam; se não responder, fica aguardando o evento ou a rotina de expiração.
 
 Respostas do `POST /pedidos` com cartão:
 
@@ -428,9 +443,10 @@ Respostas do `POST /pedidos` com cartão:
   - `/web/informacoes-fiscais`, o cadastro dos perfis fiscais (o produto escolhe um perfil no formulário);
   - `/web/cupons`, o cadastro dos cupons (`CUPOM_WRITE`): condições em grupos montadas no formulário (`assets/cupom-regras.js`), datas no horário de Brasília, desativar/reativar;
   - `/web/produtos/desativados`, os produtos desativados, com pesquisa própria e o botão "Reativar";
+  - `/web/produtos/estoque/editar`, o estoque em massa (`PRODUTO_WRITE`): tabela com filtros em que só o estoque é editável, por `−`, `+` ou valor digitado; cada mudança é gravada na hora e a linha mostra a última mudança manual (de quanto para quanto, quando e por quem);
   - `/web/produtos/generos/editar`, o cadastro e a troca de nome dos gêneros (`PRODUTO_WRITE`);
   - `/web/produtos/series/editar`, o cadastro e a troca de nome das séries (`PRODUTO_WRITE`);
-  - `/web/produtos/novo|editar|excluir`, a gestão de produtos. A imagem é escolhida no formulário e enviada direto ao S3 (`assets/produto-imagem.js`: PNG, JPEG ou WEBP até 5 MB; salvar fica bloqueado durante o envio);
+  - `/web/produtos/novo|editar|excluir`, a gestão de produtos. A imagem é escolhida no formulário e enviada direto ao S3 (`assets/produto-imagem.js`: PNG, JPEG ou WEBP até 5 MB e no mínimo 500 x 500 pixels; salvar fica bloqueado durante o envio);
   - `/web/pedidos`, o painel de envio (o detalhe mostra pagamento, estornos e cancelamento);
   - `/web/devolucoes`, onde o funcionário aprova, recusa, paga o frete de retorno e conclui com estorno.
 - **Simulador de eventos** (`APP_SIMULADOR_EVENTOS=true`, só funcionário). Fica no detalhe do pedido e da devolução, e simula, pelo mesmo caminho dos webhooks reais:

@@ -8,7 +8,7 @@ import br.com.fiap.rei_dos_piratas.domain.entity.Produto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.GeneroOutDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.ProdutoInDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.ProdutoOutDto;
-import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.UrlPreassinadaOutDto;
+import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.UrlImagemOutDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.UploadImagemProdutoOutDto;
 
 import java.util.List;
@@ -25,5 +25,5 @@ public interface ProdutoController {
     List<String> sugerirAutores(String trecho);
     List<SugestaoPesquisaOutDto> sugerirTitulos(String trecho);
     UploadImagemProdutoOutDto gerarUrlPreAssinadaUpload(String contentType);
-    UrlPreassinadaOutDto gerarUrlPreAssinadaVisualizacao(String key);
+    UrlImagemOutDto urlPublicaDaImagem(String key);
 }

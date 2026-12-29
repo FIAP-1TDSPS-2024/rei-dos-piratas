@@ -57,9 +57,8 @@ public class PedidoRepositoryImpl implements PedidoRepository {
     }
 
     @Override
-    public List<Long> findCartaoSemCobrancaCriadosAntes(java.time.LocalDateTime limite) {
-        return this.repository.findIdsSemCobranca(br.com.fiap.rei_dos_piratas.domain.Enum.TipoPagamentoEnum.CREDIT_CARD,
-                StatusEnum.AGUARDANDO_PAGAMENTO, limite);
+    public List<Long> findSemCobrancaCriadosAntes(java.time.LocalDateTime limite) {
+        return this.repository.findIdsSemCobranca(StatusEnum.AGUARDANDO_PAGAMENTO, limite);
     }
 
     @Override
