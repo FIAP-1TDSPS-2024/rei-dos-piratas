@@ -112,7 +112,8 @@ Os erros seguem o `GlobalExceptionHandler`:
 | Status | Quando acontece | Corpo |
 |---|---|---|
 | `400` | Validação | Mapa `{campo: mensagem}` |
-| `400` | Regra de negócio, estoque insuficiente, status inválido, recurso não encontrado e dado duplicado | `{message}` |
+| `400` | Regra de negócio, estoque insuficiente, status inválido e dado duplicado | `{message}` |
+| `404` | Recurso não encontrado (inclusive recurso de outro cliente) | `{message}` |
 | `401` | Não autenticado, credenciais inválidas ou assinatura de webhook inválida | |
 | `403` | Sem permissão | |
 | `422` | Pagamento com cartão recusado | |
@@ -314,7 +315,7 @@ Todas as rotas exigem `ENDERECO_MANAGE`.
 | GET | `/pedidos/{id}` | `PEDIDO_READ` | Busca um pedido (o dono ou um funcionário) |
 | GET | `/pedidos/{id}/pix-qrcode` | `PEDIDO_READ` | QR Code e copia-e-cola do PIX |
 | GET | `/pedidos/{id}/boleto` | `PEDIDO_READ` | Linha digitável, código de barras, URL e vencimento do boleto |
-| GET | `/pedidos/{id}/nota-fiscal/danfe` | `PEDIDO_READ` | PDF do DANFE da NF-e de venda, depois da autorização (só o dono do pedido ou funcionário; `400` antes da autorização) |
+| GET | `/pedidos/{id}/nota-fiscal/danfe` | `PEDIDO_READ` | PDF do DANFE da NF-e de venda, depois da autorização (só o dono do pedido ou funcionário; `400` antes da autorização, `404` se o pedido não tem nota) |
 | GET | `/pedidos/{id}/estornos` | `PEDIDO_READ` | Estornos do pedido |
 | POST | `/pedidos/simulacao` | `PEDIDO_CREATE` | Prévia do pedido: frete, desconto do cupom e total, sem criar o pedido, sem baixar estoque e sem reservar o cupom (mesmo corpo do `POST /pedidos`) |
 | POST | `/pedidos` | `PEDIDO_CREATE` | Faz o pedido com PIX, boleto ou cartão (salvo ou novo, parcelado ou à vista); `codigo_cupom` opcional |
@@ -334,11 +335,11 @@ O campo `nota_fiscal` da resposta traz a chave de acesso da NF-e de venda, só d
 | Método | Endpoint | Acesso | Descrição |
 |---|---|---|---|
 | POST | `/devolucoes` | `PEDIDO_READ` | O cliente solicita a devolução de itens de um pedido entregue |
-| GET | `/devolucoes` | `PEDIDO_READ`/`PEDIDO_WRITE` | Lista as devoluções (paginado) |
-| GET | `/devolucoes/{id}` | `PEDIDO_READ`/`PEDIDO_WRITE` | Busca uma devolução |
-| GET | `/devolucoes/status/{status}` | `PEDIDO_READ`/`PEDIDO_WRITE` | Lista por status (paginado) |
-| GET | `/devolucoes/pedido/{pedidoId}` | `PEDIDO_READ`/`PEDIDO_WRITE` | Devoluções de um pedido (paginado) |
-| GET | `/devolucoes/pedido/{pedidoId}/todas` | `PEDIDO_READ`/`PEDIDO_WRITE` | Todas as devoluções de um pedido |
+| GET | `/devolucoes` | `PEDIDO_WRITE` | Lista as devoluções (paginado) |
+| GET | `/devolucoes/{id}` | `PEDIDO_READ`/`PEDIDO_WRITE` | Busca uma devolução (cliente: só dos próprios pedidos; senão `404`) |
+| GET | `/devolucoes/status/{status}` | `PEDIDO_WRITE` | Lista por status (paginado) |
+| GET | `/devolucoes/pedido/{pedidoId}` | `PEDIDO_READ`/`PEDIDO_WRITE` | Devoluções de um pedido (paginado; cliente: só dos próprios pedidos) |
+| GET | `/devolucoes/pedido/{pedidoId}/todas` | `PEDIDO_READ`/`PEDIDO_WRITE` | Todas as devoluções de um pedido (cliente: só dos próprios pedidos) |
 | PUT | `/devolucoes/{id}/aprovar` | `PEDIDO_WRITE` | Aprova e cria o envio reverso (status `PREPARANDO_RETORNO`) |
 | PUT | `/devolucoes/{id}/recusar` | `PEDIDO_WRITE` | Recusa a devolução |
 | PUT | `/devolucoes/organizar-devolucoes` | `PEDIDO_WRITE` | Paga o frete de retorno das devoluções em `PREPARANDO_RETORNO` (corpo: lista de ids) e as leva para `AGUARDANDO_POSTAGEM_RETORNO` |
@@ -350,12 +351,12 @@ No `organizar-devolucoes`, só os ids no status elegível são processados. Se o
 
 | Método | Endpoint | Acesso | Descrição |
 |---|---|---|---|
-| GET | `/clientes` | autenticado | Lista os clientes (paginado) |
-| GET | `/clientes/{id}` | autenticado | Busca um cliente |
+| GET | `/clientes` | `FUNCIONARIO_READ` | Lista os clientes (paginado) |
+| GET | `/clientes/{id}` | autenticado | Busca um cliente (cliente: só o próprio cadastro; senão `404`) |
 | PUT | `/clientes` | cliente | Atualiza os dados do próprio cliente logado |
 | DELETE | `/clientes` | cliente | Desativa a própria conta |
-| GET | `/funcionarios` | autenticado | Lista os funcionários (paginado) |
-| GET | `/funcionarios/{id}` | autenticado | Busca um funcionário |
+| GET | `/funcionarios` | `FUNCIONARIO_READ` | Lista os funcionários (paginado) |
+| GET | `/funcionarios/{id}` | `FUNCIONARIO_READ` | Busca um funcionário |
 | POST | `/funcionarios` | `FUNCIONARIO_WRITE` | Cria um funcionário |
 | PUT | `/funcionarios` | `FUNCIONARIO_WRITE` | Atualiza um funcionário |
 | PUT | `/funcionarios/{id}` | `FUNCIONARIO_WRITE` | Ativa ou desativa um funcionário |

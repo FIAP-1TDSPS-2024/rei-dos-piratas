@@ -67,7 +67,7 @@ class PrecoUnitarioTest {
         when(frete.criarEnvioReverso(any())).thenReturn(
                 new EnvioCriado(java.util.UUID.randomUUID(), "protocolo", BigDecimal.TEN, null));
         new DevolucaoServiceImpl(repository, frete, 2L, mock(br.com.fiap.rei_dos_piratas.application.service.EstornoPagamentoService.class),
-                new PedidoServiceImplTest.ExecutorTransacionalFalso(), mock(br.com.fiap.rei_dos_piratas.application.service.EstoqueService.class), mock(br.com.fiap.rei_dos_piratas.application.service.EmailService.class), "https://loja.test").aprovarDevolucao(1L);
+                new PedidoServiceImplTest.ExecutorTransacionalFalso(), mock(br.com.fiap.rei_dos_piratas.application.service.EstoqueService.class), mock(br.com.fiap.rei_dos_piratas.application.service.EmailService.class), "https://loja.test", mock(br.com.fiap.rei_dos_piratas.application.service.UsuarioAtualService.class)).aprovarDevolucao(1L);
         assertThat(devolucao.getValorTotal()).isEqualByComparingTo("61.00");
         verify(frete).criarEnvioReverso(argThat(solicitacao -> solicitacao.valorSeguro().compareTo(new BigDecimal("51.00")) == 0));
     }
@@ -107,7 +107,7 @@ class PrecoUnitarioTest {
         when(repository.findAllByPedidoId(1L)).thenReturn(List.of());
         when(repository.create(devolucao)).thenReturn(devolucao);
         new DevolucaoServiceImpl(repository, mock(GatewayFrete.class), 2L, mock(br.com.fiap.rei_dos_piratas.application.service.EstornoPagamentoService.class),
-                new PedidoServiceImplTest.ExecutorTransacionalFalso(), mock(br.com.fiap.rei_dos_piratas.application.service.EstoqueService.class), mock(br.com.fiap.rei_dos_piratas.application.service.EmailService.class), "https://loja.test").solicitarDevolucao(devolucao);
+                new PedidoServiceImplTest.ExecutorTransacionalFalso(), mock(br.com.fiap.rei_dos_piratas.application.service.EstoqueService.class), mock(br.com.fiap.rei_dos_piratas.application.service.EmailService.class), "https://loja.test", mock(br.com.fiap.rei_dos_piratas.application.service.UsuarioAtualService.class)).solicitarDevolucao(devolucao);
         assertThat(item.getPrecoUnitario()).isEqualByComparingTo("25.50");
         assertThat(devolucao.getValorTotal()).isEqualByComparingTo("51.00");
     }

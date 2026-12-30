@@ -118,6 +118,10 @@ public class SecurityConfig {
                         // Cupons de desconto (API e painel)
                         .requestMatchers("/cupons/**", "/web/cupons/**").hasRole("CUPOM_WRITE")
                         // Gerenciamento funcionários
+                        // Clientes: a listagem é só do funcionário; em GET /clientes/{id} o serviço só devolve ao
+                        // cliente o próprio cadastro
+                        .requestMatchers(HttpMethod.GET, "/clientes").hasRole("FUNCIONARIO_READ")
+                        .requestMatchers(HttpMethod.GET, "/funcionarios/**").hasRole("FUNCIONARIO_READ")
                         .requestMatchers(HttpMethod.PUT, "/funcionarios/**").hasRole("FUNCIONARIO_WRITE")
                         .requestMatchers(HttpMethod.POST, "/funcionarios/**").hasRole("FUNCIONARIO_WRITE")
                         .requestMatchers(HttpMethod.DELETE, "/funcionarios/**").hasRole("FUNCIONARIO_WRITE")
@@ -138,6 +142,8 @@ public class SecurityConfig {
                         .requestMatchers("/web/simulador/**").hasRole("PEDIDO_WRITE")
                         // Operações de devoluções
                         .requestMatchers(HttpMethod.POST, "/devolucoes/**").hasRole("PEDIDO_READ")
+                        // Listagens gerais são do funcionário; as por id/pedido conferem o dono no serviço
+                        .requestMatchers(HttpMethod.GET, "/devolucoes", "/devolucoes/status/**").hasRole("PEDIDO_WRITE")
                         .requestMatchers(HttpMethod.GET, "/devolucoes/**").hasAnyRole("PEDIDO_READ", "PEDIDO_WRITE")
                         .requestMatchers(HttpMethod.PUT, "/devolucoes/**").hasRole("PEDIDO_WRITE")
                         .anyRequest().authenticated())

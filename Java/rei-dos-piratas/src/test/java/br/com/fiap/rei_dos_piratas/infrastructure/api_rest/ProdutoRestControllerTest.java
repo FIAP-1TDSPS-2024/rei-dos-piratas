@@ -14,6 +14,7 @@ import br.com.fiap.rei_dos_piratas.domain.entity.Produto;
 import br.com.fiap.rei_dos_piratas.domain.entity.ResultadoPesquisa;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.ArmazenamentoArquivoException;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException;
+import br.com.fiap.rei_dos_piratas.domain.exceptions.ResourceNotFoundException;
 import br.com.fiap.rei_dos_piratas.interfaces.controller.ProdutoController;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.GeneroOutDto;
 import br.com.fiap.rei_dos_piratas.interfaces.dto.negocio.ProdutoInDto;
@@ -62,6 +63,16 @@ class ProdutoRestControllerTest {
 
     @MockBean
     private ProdutoController produtoController;
+
+    @Test
+    void deveResponder404ComAMensagemQuandoProdutoNaoExiste() throws Exception {
+        when(this.produtoController.findById(999L))
+                .thenThrow(new ResourceNotFoundException("Produto não encontrado"));
+
+        this.mockMvc.perform(get("/produtos/{id}", 999L))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message", is("Produto não encontrado")));
+    }
 
     @Test
     void findAll() throws Exception {

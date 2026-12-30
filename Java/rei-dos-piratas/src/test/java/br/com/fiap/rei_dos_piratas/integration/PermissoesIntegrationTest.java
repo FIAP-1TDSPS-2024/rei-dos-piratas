@@ -468,7 +468,7 @@ class PermissoesIntegrationTest {
         mvc.perform(put("/produtos/estoque").header("Authorization", "Bearer " + clienteToken)
                 .contentType(MediaType.APPLICATION_JSON).content(mudanca)).andExpect(status().isForbidden());
         mvc.perform(put("/produtos/estoque").header("Authorization", "Bearer " + token)
-                .contentType(MediaType.APPLICATION_JSON).content(mudanca)).andExpect(status().isBadRequest());
+                .contentType(MediaType.APPLICATION_JSON).content(mudanca)).andExpect(status().isNotFound());
         mvc.perform(post("/web/produtos/generos/editar").param("nome", "Sem Csrf").cookie(new Cookie("jwt_token", token)))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/produtos/desativados").header("Authorization", "Bearer " + clienteToken))
@@ -665,7 +665,122 @@ class PermissoesIntegrationTest {
         mvc.perform(get("/pedidos/status/PREPARANDO_ENVIO"))
                 .andExpect(status().isUnauthorized());
     }
+
+    /** Outro cliente (id 9800) com um pedido e uma devolução, que o cliente logado não pode ver. */
+    private void dadosDeOutroCliente() {
+        em.createNativeQuery("INSERT INTO CARRINHOS (id) VALUES (9800)").executeUpdate();
+        em.createNativeQuery("""
+                INSERT INTO CLIENTES (id, user_name, nome_completo, email, senha, usuario_ativo,
+                    data_cadastro, perfil_id, data_nascimento, sexo, cpf, celular, carrinho_id)
+                VALUES (9800, 'outro_cliente', 'Outro Cliente', 'outro-cliente@example.com', 'x', true,
+                    CURRENT_DATE, (SELECT id FROM PERFIS WHERE nome = 'CLIENT'), '1990-01-01', 'F', '11144477735', '11912345678', 9800)
+                """).executeUpdate();
+        em.createNativeQuery("""
+                INSERT INTO PEDIDOS (id, data_pedido, valor_total, valor_frete, status, cliente_id, endereco_entrega_id)
+                VALUES (9800, CURRENT_DATE, 29.90, 10, 'ENTREGUE', 9800, (SELECT MIN(id) FROM ENDERECO))
+                """).executeUpdate();
+        em.createNativeQuery("""
+                INSERT INTO DEVOLUCOES (id, pedido_id, motivo, motivo_devolucao_id, data_solicitacao, status)
+                VALUES (9800, 9800, 'ARREPENDIMENTO',
+                    (SELECT id FROM MOTIVOS_DEVOLUCAO WHERE codigo = 'ARREPENDIMENTO'), CURRENT_DATE, 'EM_ANALISE')
+                """).executeUpdate();
+        em.flush();
+        em.clear();
+    }
+
+    private String loginClienteNovo(String userName, String email) throws Exception {
+        mvc.perform(post("/auth/cadastro").contentType(MediaType.APPLICATION_JSON).content("""
+                {"user_name":"%s", "nome_completo":"Cliente Curioso", "email":"%s",
+                 "senha":"SenhaSegura123", "data_nascimento":"1990-01-01", "sexo":"M",
+                 "cpf":"52998224725", "celular":"11987654321"}
+                """.formatted(userName, email)))
+                .andExpect(status().isCreated());
+        confirmarEmailDosClientesCadastrados();
+        em.flush();
+        em.clear();
+        var resposta = mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"" + email + "\",\"password\":\"SenhaSegura123\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return mapper.readTree(resposta).get("token").asText();
+    }
+
+    @Test
+    void clienteNaoListaNemConsultaDadosDeOutrosClientes() throws Exception {
+        dadosDeOutroCliente();
+        String clienteToken = loginClienteNovo("cliente_curioso", "cliente-curioso@example.com");
+        Long proprioId = ((Number) em.createNativeQuery(
+                "SELECT id FROM CLIENTES WHERE email = 'cliente-curioso@example.com'").getSingleResult()).longValue();
+
+        mvc.perform(get("/clientes").header("Authorization", "Bearer " + clienteToken))
+                .andExpect(status().isForbidden());
+        // Não revela se o id existe: mesma resposta de id inexistente
+        mvc.perform(get("/clientes/9800").header("Authorization", "Bearer " + clienteToken))
+                .andExpect(status().isNotFound())
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("outro-cliente@example.com"))));
+        // O próprio cadastro continua acessível
+        mvc.perform(get("/clientes/" + proprioId).header("Authorization", "Bearer " + clienteToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("cliente-curioso@example.com"));
+    }
+
+    @Test
+    void funcionarioComFuncionarioReadListaEConsultaClientes() throws Exception {
+        dadosDeOutroCliente();
+
+        mvc.perform(get("/clientes").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        mvc.perform(get("/clientes/9800").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("outro-cliente@example.com"));
+    }
+
+    @Test
+    void clienteNaoListaNemConsultaFuncionarios() throws Exception {
+        String clienteToken = loginClienteNovo("cliente_func", "cliente-func@example.com");
+
+        mvc.perform(get("/funcionarios").header("Authorization", "Bearer " + clienteToken))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/funcionarios/1").header("Authorization", "Bearer " + clienteToken))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/funcionarios").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        mvc.perform(get("/funcionarios/1").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void clienteNaoListaNemConsultaDevolucoesDeOutrosClientes() throws Exception {
+        dadosDeOutroCliente();
+        String clienteToken = loginClienteNovo("cliente_dev", "cliente-dev@example.com");
+
+        mvc.perform(get("/devolucoes").header("Authorization", "Bearer " + clienteToken))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/devolucoes/status/EM_ANALISE").header("Authorization", "Bearer " + clienteToken))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/devolucoes/9800").header("Authorization", "Bearer " + clienteToken))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/devolucoes/999999").header("Authorization", "Bearer " + clienteToken))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/devolucoes/pedido/9800").header("Authorization", "Bearer " + clienteToken))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/devolucoes/pedido/9800/todas").header("Authorization", "Bearer " + clienteToken))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void funcionarioListaEConsultaDevolucoesDeQualquerCliente() throws Exception {
+        dadosDeOutroCliente();
+
+        mvc.perform(get("/devolucoes").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        mvc.perform(get("/devolucoes/status/EM_ANALISE").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        mvc.perform(get("/devolucoes/9800").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        mvc.perform(get("/devolucoes/pedido/9800").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        mvc.perform(get("/devolucoes/pedido/9800/todas").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+    }
 }
-
-
-

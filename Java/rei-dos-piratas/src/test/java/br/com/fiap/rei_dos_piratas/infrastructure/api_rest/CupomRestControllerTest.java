@@ -82,10 +82,9 @@ class CupomRestControllerTest {
 
     @Test
     void buscaInexistenteSegueOTratamentoGlobal() throws Exception {
-        // O GlobalExceptionHandler responde 400 para ResourceNotFoundException (comportamento atual do projeto)
         when(controller.buscar(9L)).thenThrow(new ResourceNotFoundException("Cupom 9 não encontrado."));
 
-        mvc.perform(get("/cupons/9")).andExpect(status().isBadRequest())
+        mvc.perform(get("/cupons/9")).andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message", is("Cupom 9 não encontrado.")));
     }
 

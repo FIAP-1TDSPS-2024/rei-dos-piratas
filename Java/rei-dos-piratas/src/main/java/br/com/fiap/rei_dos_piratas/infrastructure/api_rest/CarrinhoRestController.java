@@ -28,7 +28,8 @@ public class CarrinhoRestController {
     @Operation(summary = "Adicionar produto ao carrinho", description = "Adiciona quantidade do produto ao carrinho")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Produto adicionado"),
-            @ApiResponse(responseCode = "400", description = "Dados inválidos")
+            @ApiResponse(responseCode = "400", description = "Dados inválidos"),
+            @ApiResponse(responseCode = "404", description = "Produto não encontrado")
     })
     @PutMapping("/adicionar")
     public ResponseEntity<CarrinhoOutDto> adicionarProduto(@Valid @RequestBody ItemProdutoInDto itemProduto) {
@@ -39,7 +40,8 @@ public class CarrinhoRestController {
     @Operation(summary = "Remover produto do carrinho", description = "Remove quantidade do produto do carrinho")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Produto removido"),
-            @ApiResponse(responseCode = "400", description = "Dados inválidos")
+            @ApiResponse(responseCode = "400", description = "Dados inválidos"),
+            @ApiResponse(responseCode = "404", description = "Produto não encontrado")
     })
     @PutMapping("/remover")
     public ResponseEntity<CarrinhoOutDto> removerProduto(@Valid @RequestBody ItemProdutoInDto itemProduto) {

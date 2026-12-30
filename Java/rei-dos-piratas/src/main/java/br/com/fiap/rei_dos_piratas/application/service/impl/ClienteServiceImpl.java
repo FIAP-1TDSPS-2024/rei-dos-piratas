@@ -58,6 +58,14 @@ public class ClienteServiceImpl implements ClienteService {
     @Override
     public Cliente findById(Long id) {
         log.debug("[CLIENTE] Buscando cliente por ID={}", id);
+        // Cliente só consulta o próprio cadastro; o 404 não revela se o id existe
+        boolean outroCliente = this.usuarioAtual.identidadeSeAutenticado()
+                .filter(usuario -> usuario.tipo() == TipoConta.CLIENTE && !usuario.id().equals(id))
+                .isPresent();
+        if (outroCliente) {
+            log.warn("[CLIENTE] Acesso negado ao cadastro do cliente ID={}", id);
+            throw new ResourceNotFoundException("Não foi possível encontrar um cliente com o id " + id);
+        }
         try {
             return this.repository.findById(id);
         } catch (NoSuchElementException e) {

@@ -1,7 +1,7 @@
 package br.com.fiap.rei_dos_piratas.infrastructure.external_interface.feign.melhorenvio;
 
 import br.com.fiap.rei_dos_piratas.domain.entity.Token;
-import br.com.fiap.rei_dos_piratas.domain.exceptions.ResourceNotFoundException;
+import br.com.fiap.rei_dos_piratas.domain.exceptions.ApiExternaException;
 import br.com.fiap.rei_dos_piratas.domain.repository.TokenRepository;
 import br.com.fiap.rei_dos_piratas.infrastructure.external_interface.feign.melhorenvio.dto.TokenRequestDto;
 import br.com.fiap.rei_dos_piratas.infrastructure.external_interface.feign.melhorenvio.dto.TokenResponseDto;
@@ -30,7 +30,7 @@ public class ProvedorTokenMelhorEnvio {
             return token.isTokenValid() ? token : this.renovar(token.getRefreshToken());
         } catch (Exception e) {
             log.error("[MELHOR-ENVIO-TOKEN] Não foi possível obter token de frete: {}", e.getMessage());
-            throw new ResourceNotFoundException("Não é possível conectar nos serviços de frete. " + e.getMessage());
+            throw new ApiExternaException("Não é possível conectar nos serviços de frete. Tente novamente.");
         }
     }
 

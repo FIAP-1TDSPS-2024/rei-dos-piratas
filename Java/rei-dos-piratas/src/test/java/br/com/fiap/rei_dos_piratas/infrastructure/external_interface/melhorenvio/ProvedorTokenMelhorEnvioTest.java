@@ -1,7 +1,7 @@
 package br.com.fiap.rei_dos_piratas.infrastructure.external_interface.melhorenvio;
 
 import br.com.fiap.rei_dos_piratas.domain.entity.Token;
-import br.com.fiap.rei_dos_piratas.domain.exceptions.ResourceNotFoundException;
+import br.com.fiap.rei_dos_piratas.domain.exceptions.ApiExternaException;
 import br.com.fiap.rei_dos_piratas.domain.repository.TokenRepository;
 import br.com.fiap.rei_dos_piratas.infrastructure.external_interface.feign.melhorenvio.CredenciaisMelhorEnvio;
 import br.com.fiap.rei_dos_piratas.infrastructure.external_interface.feign.melhorenvio.FreteTokenClient;
@@ -91,12 +91,14 @@ class ProvedorTokenMelhorEnvioTest {
     }
 
     @Test
-    void falhaAoObterOTokenDeveLancarResourceNotFound() {
+    void falhaAoObterOTokenEhErroDoFornecedorSemExporOMotivoInterno() {
         // Arrange
-        when(repository.findLastToken()).thenThrow(new RuntimeException("Erro"));
+        when(repository.findLastToken()).thenThrow(new RuntimeException("detalhe-interno"));
 
-        // Act & Assert
-        assertThatThrownBy(() -> provedor.tokenValido()).isInstanceOf(ResourceNotFoundException.class);
+        // Act & Assert (ApiExternaException responde 502 no GlobalExceptionHandler)
+        assertThatThrownBy(() -> provedor.tokenValido())
+                .isInstanceOf(ApiExternaException.class)
+                .hasMessageNotContaining("detalhe-interno");
     }
 
     @Test

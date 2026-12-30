@@ -308,4 +308,51 @@ class ClienteServiceImplTest {
 
         verify(clienteRepository, times(1)).delete(1L);
     }
+
+    // --- Acesso ao cadastro: cliente só vê o próprio; funcionário vê qualquer um ---
+
+    private ClienteService servicoComUsuario(java.util.Optional<IdentidadeConta> usuario) {
+        var usuarioAtual = mock(br.com.fiap.rei_dos_piratas.application.service.UsuarioAtualService.class);
+        when(usuarioAtual.identidadeSeAutenticado()).thenReturn(usuario);
+        usuario.ifPresent(u -> when(usuarioAtual.identidade()).thenReturn(u));
+        return new ClienteServiceImpl(clienteRepository, passwordEncoder, perfilRepository, validator,
+                mock(ContaRepository.class), usuarioAtual, gatewayPagamento, executor);
+    }
+
+    @Test
+    void findById_ClienteConsultandoOutroClienteRecebeNaoEncontrado() {
+        when(clienteRepository.findById(1L)).thenReturn(clienteParaCobranca(null));
+        var servico = servicoComUsuario(java.util.Optional.of(
+                new IdentidadeConta(br.com.fiap.rei_dos_piratas.domain.Enum.TipoConta.CLIENTE, 2L)));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> servico.findById(1L))
+                .isInstanceOf(br.com.fiap.rei_dos_piratas.domain.exceptions.ResourceNotFoundException.class);
+    }
+
+    @Test
+    void findById_ClienteConsultaOProprioCadastro() {
+        when(clienteRepository.findById(1L)).thenReturn(clienteParaCobranca(null));
+        var servico = servicoComUsuario(java.util.Optional.of(
+                new IdentidadeConta(br.com.fiap.rei_dos_piratas.domain.Enum.TipoConta.CLIENTE, 1L)));
+
+        assertThat(servico.findById(1L).getId()).isEqualTo(1L);
+    }
+
+    @Test
+    void findById_FuncionarioConsultaQualquerCliente() {
+        when(clienteRepository.findById(1L)).thenReturn(clienteParaCobranca(null));
+        // Ids de cliente e funcionário vêm de tabelas diferentes e podem coincidir: vale o TipoConta
+        var servico = servicoComUsuario(java.util.Optional.of(
+                new IdentidadeConta(br.com.fiap.rei_dos_piratas.domain.Enum.TipoConta.FUNCIONARIO, 2L)));
+
+        assertThat(servico.findById(1L).getId()).isEqualTo(1L);
+    }
+
+    @Test
+    void findById_SemUsuarioAutenticadoChamadaInternaConsulta() {
+        when(clienteRepository.findById(1L)).thenReturn(clienteParaCobranca(null));
+        var servico = servicoComUsuario(java.util.Optional.empty());
+
+        assertThat(servico.findById(1L).getId()).isEqualTo(1L);
+    }
 }

@@ -7,10 +7,12 @@ import br.com.fiap.rei_dos_piratas.domain.gateway.ItemEmail;
 import br.com.fiap.rei_dos_piratas.domain.Enum.TipoEmailEnum;
 import br.com.fiap.rei_dos_piratas.application.service.EstoqueService;
 import br.com.fiap.rei_dos_piratas.application.service.EstornoPagamentoService;
+import br.com.fiap.rei_dos_piratas.application.service.UsuarioAtualService;
 import br.com.fiap.rei_dos_piratas.domain.Enum.StatusDevolucaoEnum;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.WrongStatusException;
 import br.com.fiap.rei_dos_piratas.domain.Enum.OrigemEstornoEnum;
 import br.com.fiap.rei_dos_piratas.domain.Enum.StatusEnum;
+import br.com.fiap.rei_dos_piratas.domain.Enum.TipoConta;
 import br.com.fiap.rei_dos_piratas.domain.entity.*;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.RegraDeNegocioException;
 import br.com.fiap.rei_dos_piratas.domain.exceptions.ResourceNotFoundException;
@@ -32,6 +34,8 @@ public class DevolucaoServiceImpl implements DevolucaoService {
     /** Datas de negócio (ex.: conclusão) no fuso da loja; o Jackson entrega OffsetDateTime em UTC. */
     private static final java.time.ZoneId FUSO_LOJA = java.time.ZoneId.of("America/Sao_Paulo");
 
+    private static final String DEVOLUCAO_NAO_ENCONTRADA = "Não foi possível encontrar a devolução.";
+
     private final DevolucaoRepository repository;
 
     private final GatewayFrete gatewayFrete;
@@ -50,9 +54,13 @@ public class DevolucaoServiceImpl implements DevolucaoService {
     /** Endereço público da loja (APP_URL_LOJA), para o link da devolução no e-mail. */
     private final String urlLoja;
 
+    private final UsuarioAtualService usuarioAtual;
+
     public DevolucaoServiceImpl(DevolucaoRepository repository, GatewayFrete gatewayFrete, Long servicoEntregaDevolucao,
                                 EstornoPagamentoService estornoPagamentoService, ExecutorTransacional executorTransacional,
-                                EstoqueService estoqueService, EmailService emailService, String urlLoja) {
+                                EstoqueService estoqueService, EmailService emailService, String urlLoja,
+                                UsuarioAtualService usuarioAtual) {
+        this.usuarioAtual = usuarioAtual;
         this.estoqueService = estoqueService;
         this.estornoPagamentoService = estornoPagamentoService;
         this.executorTransacional = executorTransacional;
@@ -72,7 +80,9 @@ public class DevolucaoServiceImpl implements DevolucaoService {
     @Override
     public Page<Devolucao> findAllByPedido(int pageNumber, int pageSize, Long pedidoId) {
         log.debug("[SERVICE-DEVOLUCAO] findAllByPedido - pedidoId={}, página: {}, tamanho: {}", pedidoId, pageNumber, pageSize);
-        return repository.listAllByPedido(pageNumber, pageSize, pedidoId);
+        Page<Devolucao> page = repository.listAllByPedido(pageNumber, pageSize, pedidoId);
+        page.pageItems().forEach(this::validarAcessoADevolucao);
+        return page;
     }
 
     @Override
@@ -84,7 +94,9 @@ public class DevolucaoServiceImpl implements DevolucaoService {
     @Override
     public List<Devolucao> findAllByPedidoId(Long pedidoId) {
         log.debug("[SERVICE-DEVOLUCAO] findAllByPedidoId - pedidoId={}", pedidoId);
-        return repository.findAllByPedidoId(pedidoId);
+        List<Devolucao> devolucoes = repository.findAllByPedidoId(pedidoId);
+        devolucoes.forEach(this::validarAcessoADevolucao);
+        return devolucoes;
     }
 
     @Override
@@ -99,7 +111,33 @@ public class DevolucaoServiceImpl implements DevolucaoService {
     @Override
     public Devolucao findById(Long id) {
         log.debug("[SERVICE-DEVOLUCAO] findById - ID={}", id);
-        return repository.findById(id);
+        Devolucao devolucao;
+        try {
+            devolucao = repository.findById(id);
+        } catch (NoSuchElementException e) {
+            throw new ResourceNotFoundException(DEVOLUCAO_NAO_ENCONTRADA);
+        }
+        validarAcessoADevolucao(devolucao);
+        return devolucao;
+    }
+
+    /**
+     * Cliente só vê devoluções dos próprios pedidos (404, com a mesma mensagem de id inexistente);
+     * funcionário vê todas; sem usuário (webhooks, processos internos) não há restrição.
+     */
+    private void validarAcessoADevolucao(Devolucao devolucao) {
+        Optional<IdentidadeConta> identidade = this.usuarioAtual.identidadeSeAutenticado();
+        if (identidade.isEmpty() || identidade.get().tipo() != TipoConta.CLIENTE) {
+            return;
+        }
+        Pedido pedido = devolucao.getPedido();
+        boolean dono = pedido != null && pedido.getCliente() != null
+                && identidade.get().id().equals(pedido.getCliente().getId());
+        if (!dono) {
+            log.warn("[SERVICE-DEVOLUCAO] Acesso negado: devolução ID={} solicitada pelo cliente ID={}",
+                    devolucao.getId(), identidade.get().id());
+            throw new ResourceNotFoundException(DEVOLUCAO_NAO_ENCONTRADA);
+        }
     }
 
     /**

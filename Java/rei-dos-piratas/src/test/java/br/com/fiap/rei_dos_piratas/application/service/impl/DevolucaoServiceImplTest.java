@@ -45,7 +45,7 @@ class DevolucaoServiceImplTest {
         emailService = mock(br.com.fiap.rei_dos_piratas.application.service.EmailService.class);
         executor = new PedidoServiceImplTest.ExecutorTransacionalFalso();
         service = new DevolucaoServiceImpl(repository, gatewayFrete, SERVICO_DEVOLUCAO_CONFIGURADO, estornoPagamentoService,
-                executor, estoqueService, emailService, URL_LOJA);
+                executor, estoqueService, emailService, URL_LOJA, mock(br.com.fiap.rei_dos_piratas.application.service.UsuarioAtualService.class));
     }
 
     private Devolucao prepararDevolucao(List<Long> ids) {
@@ -218,7 +218,7 @@ class DevolucaoServiceImplTest {
     void aprovarDevolucao_SemServicoNaDevolucaoESemConfiguracaoDeveFalharComMensagemClara() {
         devolucaoAprovavelSemServicoDeEntrega();
         DevolucaoServiceImpl semConfiguracao = new DevolucaoServiceImpl(repository, gatewayFrete, null, estornoPagamentoService,
-                executor, estoqueService, emailService, URL_LOJA);
+                executor, estoqueService, emailService, URL_LOJA, mock(br.com.fiap.rei_dos_piratas.application.service.UsuarioAtualService.class));
 
         assertThatThrownBy(() -> semConfiguracao.aprovarDevolucao(1L))
                 .isInstanceOf(IllegalStateException.class)
@@ -570,5 +570,83 @@ class DevolucaoServiceImplTest {
                 new br.com.fiap.rei_dos_piratas.domain.exceptions.EnvioEmailException("SMTP indisponível"));
 
         assertThatCode(() -> service.concluirDevolucao(7L, false)).doesNotThrowAnyException();
+    }
+
+    // --- Acesso às devoluções: cliente só vê as dos próprios pedidos ---
+
+    private DevolucaoServiceImpl servicoComUsuario(br.com.fiap.rei_dos_piratas.domain.Enum.TipoConta tipo, Long id) {
+        var usuarioAtual = mock(br.com.fiap.rei_dos_piratas.application.service.UsuarioAtualService.class);
+        when(usuarioAtual.identidadeSeAutenticado()).thenReturn(java.util.Optional.of(
+                new br.com.fiap.rei_dos_piratas.domain.entity.IdentidadeConta(tipo, id)));
+        return new DevolucaoServiceImpl(repository, gatewayFrete, SERVICO_DEVOLUCAO_CONFIGURADO, estornoPagamentoService,
+                executor, estoqueService, emailService, URL_LOJA, usuarioAtual);
+    }
+
+    private Devolucao devolucaoDoCliente(Long clienteId) {
+        var cliente = new br.com.fiap.rei_dos_piratas.domain.entity.Cliente();
+        cliente.setId(clienteId);
+        Pedido pedido = new Pedido();
+        pedido.setId(50L);
+        pedido.setCliente(cliente);
+        Devolucao devolucao = new Devolucao();
+        devolucao.setId(7L);
+        devolucao.setPedido(pedido);
+        return devolucao;
+    }
+
+    @Test
+    void findById_ClienteNaoConsultaDevolucaoDePedidoDeOutroCliente() {
+        when(repository.findById(7L)).thenReturn(devolucaoDoCliente(1L));
+        var servico = servicoComUsuario(br.com.fiap.rei_dos_piratas.domain.Enum.TipoConta.CLIENTE, 2L);
+
+        assertThatThrownBy(() -> servico.findById(7L)).isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void findById_ClienteConsultaDevolucaoDoProprioPedido() {
+        when(repository.findById(7L)).thenReturn(devolucaoDoCliente(1L));
+        var servico = servicoComUsuario(br.com.fiap.rei_dos_piratas.domain.Enum.TipoConta.CLIENTE, 1L);
+
+        assertThat(servico.findById(7L).getId()).isEqualTo(7L);
+    }
+
+    @Test
+    void findById_FuncionarioConsultaDevolucaoDeQualquerCliente() {
+        when(repository.findById(7L)).thenReturn(devolucaoDoCliente(1L));
+        var servico = servicoComUsuario(br.com.fiap.rei_dos_piratas.domain.Enum.TipoConta.FUNCIONARIO, 2L);
+
+        assertThat(servico.findById(7L).getId()).isEqualTo(7L);
+    }
+
+    @Test
+    void findAllByPedidoId_ClienteNaoListaDevolucoesDePedidoDeOutroCliente() {
+        when(repository.findAllByPedidoId(50L)).thenReturn(List.of(devolucaoDoCliente(1L)));
+        var servico = servicoComUsuario(br.com.fiap.rei_dos_piratas.domain.Enum.TipoConta.CLIENTE, 2L);
+
+        assertThatThrownBy(() -> servico.findAllByPedidoId(50L)).isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void findAllByPedido_ClienteNaoListaPaginaDeDevolucoesDePedidoDeOutroCliente() {
+        when(repository.listAllByPedido(0, 10, 50L)).thenReturn(
+                new br.com.fiap.rei_dos_piratas.domain.entity.Page<>(1, 0, List.of(devolucaoDoCliente(1L))));
+        var servico = servicoComUsuario(br.com.fiap.rei_dos_piratas.domain.Enum.TipoConta.CLIENTE, 2L);
+
+        assertThatThrownBy(() -> servico.findAllByPedido(0, 10, 50L)).isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void findAllByPedidoId_ClienteListaDevolucoesDoProprioPedido() {
+        when(repository.findAllByPedidoId(50L)).thenReturn(List.of(devolucaoDoCliente(1L)));
+        var servico = servicoComUsuario(br.com.fiap.rei_dos_piratas.domain.Enum.TipoConta.CLIENTE, 1L);
+
+        assertThat(servico.findAllByPedidoId(50L)).hasSize(1);
+    }
+
+    @Test
+    void findById_DevolucaoInexistenteEhNaoEncontradaComoADeOutroCliente() {
+        when(repository.findById(99L)).thenThrow(new java.util.NoSuchElementException());
+
+        assertThatThrownBy(() -> service.findById(99L)).isInstanceOf(ResourceNotFoundException.class);
     }
 }

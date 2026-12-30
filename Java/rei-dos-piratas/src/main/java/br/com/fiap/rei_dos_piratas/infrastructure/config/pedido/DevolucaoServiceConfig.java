@@ -18,10 +18,11 @@ public class DevolucaoServiceConfig {
                                              br.com.fiap.rei_dos_piratas.domain.gateway.ExecutorTransacional executorTransacional,
                                              br.com.fiap.rei_dos_piratas.application.service.EstoqueService estoqueService,
                                              br.com.fiap.rei_dos_piratas.application.service.EmailService emailService,
+                                             br.com.fiap.rei_dos_piratas.application.service.UsuarioAtualService usuarioAtual,
                                              @Value("${ME_SERVICE_DEVOLUCAO:#{null}}") Long servicoEntregaDevolucao,
                                              @Value("${app.email.url-loja}") String urlLoja) {
         return new DevolucaoServiceImpl(devolucaoRepository, gatewayFrete, servicoEntregaDevolucao, estornoPagamentoService,
-                executorTransacional, estoqueService, emailService, urlLoja);
+                executorTransacional, estoqueService, emailService, urlLoja, usuarioAtual);
     }
 }
 
